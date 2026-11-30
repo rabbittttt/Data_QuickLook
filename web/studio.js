@@ -36,7 +36,7 @@ function renderCatalogUpdateNotice(){
   if(previous)return;
   const notice=document.createElement('section');notice.id='catalogUpdateNotice';notice.className='catalog-update notice';notice.setAttribute('role','status');
   notice.innerHTML='<div><strong>发现新的源数据</strong><p>当前图表和输入已保留。更新后会重新核对字段与筛选，不会自动改选其他数据。</p></div><button id="applyCatalogUpdate">载入更新并核对</button>';
-  $('#main .pagehead')?.after(notice);
+  $('#main .tab-heading')?.after(notice);
   $('#applyCatalogUpdate')?.addEventListener('click',async()=>{try{if(await applyPendingCatalog())toast('已载入更新，请核对图表参数');}catch(e){toast('更新失败：'+e.message);}});
 }
 function configureChart(id,metric=''){
@@ -100,7 +100,7 @@ async function chartStudio(token){
   const builder=document.createElement('details');builder.id='studioBuilderShell';builder.className='studio-builder studio-builder-primary';builder.open=!!state.openBuilder||!state.basket.length||!!draft.editUid||!!draft.previewActive||!!state.builderOpen;
   builder.ontoggle=()=>{state.builderOpen=builder.open;};
   builder.innerHTML='<summary class="studio-settings-heading"><strong>图表数据与对比参数</strong><small>统一编辑 · 预览不会改动已应用图表</small></summary><div id="studioBuilder"></div>';settingsCard.append(builder);state.openBuilder=false;
-  $('#main .pagehead').after(settingsCard);
+  $('#main .tab-heading').after(settingsCard);
   $('#undoChartChange')?.addEventListener('click',()=>{state.basket=state.chartUndo;state.chartUndo=null;state.chartPreview=null;loadChartDraftFromSeries(state.basket[0]);persistBasket();go('compare');toast('已撤销上次图表改动');});
   ribbon.querySelectorAll('[data-edit-uid]').forEach(b=>b.onclick=()=>{
     const s=state.basket.find(s=>String(s.uid)===b.dataset.editUid);if(!s)return;
@@ -371,8 +371,8 @@ async function inspectRegion(id,token){
   }catch(e){if(panel.isConnected)panel.textContent='无法读取区域：'+e.message;}
 }
 async function rawPage(token){
-  $('#main').innerHTML=header('数据管理')+'<div class="panel" id="originalBody">正在读取文件列表…</div>';
-  if(state.status?.errors?.length)$('#main .pagehead').insertAdjacentHTML('afterend',`<details class="notice"><summary>${state.status.errors.length} 个文件同步异常</summary>${state.status.errors.map(e=>`<p>${esc(e)}</p>`).join('')}</details>`);
+  $('#main').innerHTML=tabHeading('数据管理')+'<div class="panel" id="originalBody">正在读取文件列表…</div>';
+  if(state.status?.errors?.length)$('#main .tab-heading').insertAdjacentHTML('afterend',`<details class="notice"><summary>${state.status.errors.length} 个文件同步异常</summary>${state.status.errors.map(e=>`<p>${esc(e)}</p>`).join('')}</details>`);
   const {files}=await api('workbooks');if(token!==renderToken)return;
   if(!files.length){$('#originalBody').innerHTML='<p>暂无已导入文件。</p>';return;}
   if(original.path){original.id=files.find(f=>f.path.toLowerCase()===original.path.toLowerCase())?.id||'';original.path='';}

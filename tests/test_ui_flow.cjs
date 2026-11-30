@@ -154,7 +154,7 @@ test('late responses from an old catalog cannot poison the new cache',async()=>{
 });
 test('saved analysis resets its source, parameters and inactive preview through the shared helper',()=>{
   const $=nodes(),open={dataset:{openview:'0'}},loaded=[],saved=[{name:'B',type:'line',limit:'全部',basket:[{id:'B',uid:'B1',metric:'销量',dimension:'日期',label:'B'}]}];
-  const c=vm.createContext({structuredClone,$,state:{basket:[{id:'A'}],chartPreview:[{id:'A'}],chartUndo:[{id:'unrelated'}]},draft:{id:'A',sourceId:'A',previewActive:true,editUid:'A1'},views:()=>saved,header:()=>'',empty:()=>'',esc:String,normalizeSeriesIds:basket=>basket,document:{querySelectorAll:selector=>selector==='[data-openview]'?[open]:[]},persistBasket:()=>{},go:()=>{}});
+  const c=vm.createContext({structuredClone,$,state:{basket:[{id:'A'}],chartPreview:[{id:'A'}],chartUndo:[{id:'unrelated'}]},draft:{id:'A',sourceId:'A',previewActive:true,editUid:'A1'},views:()=>saved,tabHeading:()=>'',empty:()=>'',esc:String,normalizeSeriesIds:basket=>basket,document:{querySelectorAll:selector=>selector==='[data-openview]'?[open]:[]},persistBasket:()=>{},go:()=>{}});
   vm.runInContext(studio.slice(studio.indexOf('function resetChartDraft('),studio.indexOf('function renderCatalogUpdateNotice(')),c);
   const load=c.loadChartDraftFromSeries;c.loadChartDraftFromSeries=first=>{loaded.push(first);load(first);};
   vm.runInContext(snippet('function saved(){','async function search('),c);c.saved();open.onclick();
@@ -224,10 +224,13 @@ test('search discloses omitted regions separately from limited cell scans',async
   assert.match($('#main').innerHTML,/达到单元格检索上限.*已检索范围内没有匹配数据/);
   assert.doesNotMatch($('#main').innerHTML,/当前显示前/);
 });
-test('visible page heading retains one route name without introductory copy',()=>{
-  const c=vm.createContext({esc:String});vm.runInContext(snippet('function header(', 'function options('),c);
-  assert.equal(c.header('图表展示'),'<div class="pagehead"><h1>图表展示</h1></div>');
-  assert.equal(c.header('数据管理'),'<div class="pagehead"><h1>数据管理</h1></div>');
+test('tab pages expose their name to screen readers and search keeps its visible heading',()=>{
+  const c=vm.createContext({esc:String});vm.runInContext(snippet('function tabHeading(', 'function options('),c);
+  for(const name of ['数据概览','数据管理','图表展示','收藏的分析']){
+    assert.ok((app+studio).includes("tabHeading('"+name+"')"),name);
+    assert.equal(c.tabHeading(name),`<h1 class="tab-heading">${name}</h1>`);
+  }
+  assert.equal(c.header('全局搜索'),'<div class="pagehead"><h1>全局搜索</h1></div>');
 });
 test('missing selected options remain visible instead of appearing to choose the first valid field',()=>{
   const c=vm.createContext({esc:String});vm.runInContext(snippet('function options(', 'function empty('),c);
