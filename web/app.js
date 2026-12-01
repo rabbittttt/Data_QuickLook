@@ -10,7 +10,7 @@ const fmt=n=>n===null||n===undefined?'—':typeof n==='number'?n.toLocaleString(
 const colors=['#2859f5','#25804a','#b6661d','#7656c3','#197c92','#bb4770'];
 const chartGrid='#e5e7ed';
 const state={tables:[],page:'home',file:'',query:'',basket:[],cache:new Map(),charts:[],chartType:'auto',axisSwapped:false,limit:'全部',baseline:false};
-const AUTO_REFRESH_INTERVAL=10*60*1000;
+const AUTO_REFRESH_INTERVAL=5*60*1000;
 let renderToken=0, searchTimer, syncProgressTimer, pollBusy=false, lastStamp='';
 function toast(message){$('#toast').textContent=message;$('#toast').style.display='block';if(typeof uiFeedback==='function')uiFeedback($('#toast'),'toast');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').style.display='none',4200);}
 function apiUrl(path){

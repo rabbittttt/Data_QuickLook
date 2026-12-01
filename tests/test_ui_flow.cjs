@@ -17,7 +17,7 @@ function catalogContext(){
   return {c,$,calls,initial,setResult:result=>current=result,next:version=>({...initial,tables:[{id:'A',scanned_at:version,archived:false}]})};
 }
 
-test('idle catalog checks run every ten minutes with an initial load',async()=>{
+test('idle catalog checks run every five minutes with an initial load',async()=>{
   const $=nodes(),intervals=[],frame={hidden:false};let ready,refreshes=0,onFrame,onVisibility;
   const document={hidden:false,addEventListener:(name,callback)=>{assert.equal(name,'visibilitychange');onVisibility=callback;}};
   class MutationObserver{
@@ -26,7 +26,7 @@ test('idle catalog checks run every ten minutes with an initial load',async()=>{
   }
   const c=vm.createContext({$,document,MutationObserver,state:{basket:[],page:'home'},location:{hash:''},localStorage:{getItem:()=>null},window:{frameElement:frame,addEventListener:(_event,callback)=>{ready=callback;}},refreshCatalog:async()=>{refreshes++;return true;},persistBasket:()=>{},go:()=>{},pollBusy:false,setInterval:(callback,delay)=>intervals.push({callback,delay}),empty:()=>''});
   vm.runInContext(app.match(/^const AUTO_REFRESH_INTERVAL=.*$/m)[0]+'\n'+app.slice(app.indexOf("window.addEventListener('DOMContentLoaded',")),c);
-  await ready();assert.equal(refreshes,1);assert.equal(intervals.length,1);assert.equal(intervals[0].delay,600000);
+  await ready();assert.equal(refreshes,1);assert.equal(intervals.length,1);assert.equal(intervals[0].delay,300000);
   await intervals[0].callback();assert.equal(refreshes,2);assert.equal(c.pollBusy,false);
   frame.hidden=true;await onFrame();await intervals[0].callback();assert.equal(refreshes,2);
   frame.hidden=false;await onFrame();assert.equal(refreshes,3);
