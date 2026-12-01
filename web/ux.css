@@ -500,3 +500,17 @@ main { padding-top: var(--dashboard-gap); }
 .workspace-header .brand, .compact-toolbar .brand, #nav button, .sheet-tabs button, main .pagehead h1 {
   font-family: "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif;
 }
+
+/* Keep scrollbars subtle while letting individual navigation strips hide theirs. */
+@media (forced-colors: none) {
+  :where(*) { scrollbar-color: #c3cbd6 transparent; }
+  :where(:hover) { scrollbar-color: #a7b2c1 transparent; }
+  :where(*) { scrollbar-width: thin; }
+
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #c3cbd6; border-radius: 8px; }
+    ::-webkit-scrollbar-thumb:hover { background: #a7b2c1; }
+  }
+}
