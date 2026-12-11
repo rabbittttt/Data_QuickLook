@@ -9,8 +9,8 @@
   --type-body:14px;
   --type-table:13px;
   --type-note:12px;
-  --toolbar-height:60px;
-  --navigation-height:48px;
+  --toolbar-height:64px;
+  --navigation-height:57px;
   --dashboard-gap:16px;
 }
 
@@ -19,7 +19,7 @@ img.brandmark{width:28px;height:28px;display:block;flex-shrink:0;background:tran
 .planhub-embedded .workspace-header .brand > .brandmark,
 .planhub-embedded .compact-toolbar .brand > .brandmark{display:none}
 main,.app,.pagehead>div,.sectionhead>div{min-width:0}
-main,main :is(button,input,select,summary,[tabindex]){scroll-margin-top:132px;scroll-margin-bottom:20px}
+main,main :is(button,input,select,summary,[tabindex]){scroll-margin-top:136px;scroll-margin-bottom:20px}
 
 h1,main .pagehead h1,.workspace-header .brand,.compact-toolbar .brand{font-size:var(--type-title);line-height:1.35;letter-spacing:-.02em}
 h2,.chart-section-heading h2,.hero h2,.overview-cards .cardtop h3,.recommend-grid h3{font-size:var(--type-section);line-height:1.4}
@@ -205,7 +205,7 @@ mark.search-hl{background:#fef08a;color:inherit;padding:0 2px;border-radius:3px}
 #nav::-webkit-scrollbar{display:none}
 #nav button{
   position:relative;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;
-  gap:7px;height:47px;min-height:47px;padding:0 16px;
+  gap:7px;height:56px;min-height:56px;padding:0 16px;
   border:0;border-bottom:2.5px solid transparent;border-radius:0;
   color:var(--muted);background:transparent;
   font-size:14px;font-weight:400;line-height:1.4;white-space:nowrap;text-decoration:none;box-shadow:none;cursor:pointer;
@@ -216,7 +216,7 @@ mark.search-hl{background:#fef08a;color:inherit;padding:0 2px;border-radius:3px}
   background:var(--soft);color:#2049d4;border-bottom-color:var(--primary);font-weight:700;
 }
 #nav button:focus-visible{outline:2px solid var(--primary);outline-offset:-3px}
-#nav button svg{width:17px;height:17px;flex:0 0 17px;color:inherit;opacity:.8}
+#nav button svg{width:18px;height:18px;flex:0 0 18px;color:inherit;opacity:.8}
 #nav button[aria-current=page] svg{opacity:1}
 #nav button:active{translate:none}
 #nav em{display:inline-block;margin-left:2px}
@@ -403,7 +403,7 @@ button.stat-card:hover{background:var(--card);border-color:#b7c7f5;box-shadow:va
 @media(max-width:760px){
   :root{--dashboard-gap:12px}
   body{font-size:14px}
-  main,main :is(button,input,select,summary,[tabindex]){scroll-margin-top:116px}
+  main,main :is(button,input,select,summary,[tabindex]){scroll-margin-top:132px}
   .workspace-header{position:fixed;inset:0 0 auto;z-index:50;grid-template-columns:minmax(0,1fr);grid-template-areas:"brand" "search" "nav" "actions";gap:10px;max-height:100dvh;overflow:auto;overscroll-behavior:contain;border-radius:0 0 18px 18px;visibility:hidden;transform:translateY(-100%);padding:12px max(12px,env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
   body.sidebar-open{overflow:hidden}
   body.sidebar-open #toast{z-index:60}
@@ -417,8 +417,8 @@ button.stat-card:hover{background:var(--card);border-color:#b7c7f5;box-shadow:va
   .workspace-header .search{min-height:44px;max-width:none}
   .workspace-header .search input{min-height:42px;font-size:16px}
   #compactNav{margin-inline:-12px}
-  #compactNav #nav{height:48px;padding:0 12px;border-top:1px solid var(--line)}
-  #compactNav #nav button{height:47px;min-height:44px;padding:0 12px}
+  #compactNav #nav{height:var(--navigation-height);padding:0 12px;border-top:1px solid var(--line)}
+  #compactNav #nav button{height:56px;min-height:56px;padding:0 12px}
   .workspace-header #nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;height:auto;padding:0;border-top:0;overflow:visible}
   .workspace-header #nav button{justify-content:flex-start;height:auto;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px}
   .workspace-header #nav button[aria-current=page]:not(:disabled){border-color:var(--primary);border-bottom-color:var(--primary)}
