@@ -208,15 +208,22 @@ test('live search and clearing the query keep focus in the search input',async()
     $('#search').oninput({target:{value:query}});scheduled();await Promise.resolve();await Promise.resolve();
     assert.equal(c.state.page,page);assert.equal($('#main').focusCount,0,'search updates must not invoke route focus');
   }
+  await c.go('compare');
+  $('#search').oninput({target:{value:'M8'}});scheduled();await Promise.resolve();await Promise.resolve();
+  assert.equal(c.state.page,'search');
+  $('#search').oninput({target:{value:''}});scheduled();await Promise.resolve();await Promise.resolve();
+  assert.equal(c.state.page,'compare','clearing search returns to the previous non-search page');
 });
 test('search discloses omitted regions separately from limited cell scans',async()=>{
   const $=nodes();
-  const makeHits=count=>Array.from({length:count},(_,id)=>({table:{id,table_name:'SKU',relative_path:'source.xlsx',sheet_name:'Sheet1',range_ref:'A1:B3',fields:[]},rows:[]}));
+  const makeHits=count=>Array.from({length:count},(_,id)=>({table:{id,table_name:'SKU',relative_path:'source.xlsx',sheet_name:'Sheet1',range_ref:'A1:B3',fields:[{name:'SKU销量'}]},rows:[{_source_row:2,SKU销量:120}]}));
   let result={hits:makeHits(60),found_count:77,results_truncated:true,content_truncated:false};
   const c=vm.createContext({$,state:{query:'SKU'},renderToken:1,header:title=>title,api:async()=>result,esc:String,fmt:String,empty:title=>title,bindTableActions:()=>{}});
-  vm.runInContext(snippet('async function search(', "$('#allData').onclick"),c);
+  vm.runInContext(snippet('async function search(', "$('#startCompare').onclick"),c);
   await c.search(1);
   assert.match($('#main').innerHTML,/找到 77.*当前显示前 60 个。/);
+  assert.match($('#main').innerHTML,/search-query-pill">关键词：SKU</);
+  assert.match($('#main').innerHTML,/<mark class="search-hl">SKU<\/mark>/);
   assert.equal(($('#main').innerHTML.match(/<article /g)||[]).length,60);
 
   result={hits:[],found_count:0,results_truncated:false,content_truncated:true};

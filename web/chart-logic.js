@@ -178,3 +178,14 @@ function seriesWarning(series){
 }
 function percentageSeries(s){return s.operation==='总体比例'||isRatioField(s.businessMetric||s.metric)&&!['非空计数','有效数值计数'].includes(s.operation);}
 function chartValue(value,percentage){return value==null?'—':percentage?(Number(value)*100).toLocaleString('zh-CN',{maximumFractionDigits:2})+'%':Number(value).toLocaleString('zh-CN',{maximumFractionDigits:3});}
+function compactAxisValue(value,percentage){
+  if(value==null)return '—';
+  if(percentage)return chartValue(value,true);
+  const n=Number(value);
+  if(!Number.isFinite(n))return String(value);
+  const abs=Math.abs(n);
+  const trim=v=>Number(v.toFixed(2)).toLocaleString('zh-CN',{maximumFractionDigits:2});
+  if(abs>=1e8)return trim(n/1e8)+'亿';
+  if(abs>=1e4)return trim(n/1e4)+'万';
+  return n.toLocaleString('zh-CN',{maximumFractionDigits:3});
+}

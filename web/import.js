@@ -5,7 +5,9 @@
 (() => {
   const dialog=document.querySelector('#importDialog');
   const entry=document.querySelector('#importButton');
+  const dropzone=document.querySelector('#importDropzone');
   const input=document.querySelector('#importFiles');
+  const clear=document.querySelector('#importClear');
   const start=document.querySelector('#importStart');
   const done=document.querySelector('#importDone');
   const status=document.querySelector('#importStatus');
@@ -23,16 +25,9 @@
     const row=list.children[index];
     row.dataset.result=result;row.querySelector('.import-file-status').textContent=message;
   }
-
-  entry.addEventListener('click',()=>{
-    if(!dialog.open)dialog.showModal();
+  function handleSelectedFiles(fileList){
     if(busy)return;
-    input.disabled=false;
-    start.disabled=!jobs.some(job=>job.result==='pending');
-  });
-
-  input.addEventListener('change',()=>{
-    jobs=Array.from(input.files).map(file=>{
+    jobs=Array.from(fileList||[]).map(file=>{
       const error=!/\.(xlsx|xlsm)$/i.test(file.name)?'格式不支持；请另存为 .xlsx 或 .xlsm':
         !file.size?'文件为空，请检查原文件':file.size>limit?'超过 256 MB，请拆分文件后导入':'';
       return {file,result:error?'error':'pending',message:error||'等待导入'};
@@ -40,8 +35,38 @@
     renderJobs();progress.hidden=true;start.hidden=false;
     const pending=jobs.filter(job=>job.result==='pending').length;
     start.disabled=!pending;
+    if(clear)clear.hidden=!jobs.length;
     status.textContent=jobs.length?`已选择 ${jobs.length} 个文件，${pending} 个可导入。`:'选择文件后开始导入。';
     done.textContent='关闭';
+  }
+
+  entry.addEventListener('click',()=>{
+    if(!dialog.open)dialog.showModal();
+    if(busy)return;
+    input.disabled=false;
+    start.disabled=!jobs.some(job=>job.result==='pending');
+    if(clear)clear.hidden=!jobs.length;
+  });
+
+  input.addEventListener('change',()=>handleSelectedFiles(input.files));
+  if(dropzone){
+    const stop=event=>{event.preventDefault();event.stopPropagation();};
+    ['dragenter','dragover'].forEach(type=>dropzone.addEventListener(type,event=>{
+      stop(event);if(!busy)dropzone.classList.add('drag-over');
+    }));
+    dropzone.addEventListener('dragleave',event=>{
+      if(!dropzone.contains(event.relatedTarget))dropzone.classList.remove('drag-over');
+    });
+    dropzone.addEventListener('drop',event=>{
+      stop(event);dropzone.classList.remove('drag-over');
+      if(!busy&&event.dataTransfer?.files?.length)handleSelectedFiles(event.dataTransfer.files);
+    });
+  }
+  clear?.addEventListener('click',()=>{
+    if(busy)return;
+    jobs=[];input.value='';renderJobs();
+    progress.hidden=true;start.hidden=false;start.disabled=true;clear.hidden=true;
+    status.textContent='选择文件后开始导入。';done.textContent='关闭';
   });
 
   function confirmOverwrite(file,conflict,changed){
@@ -86,7 +111,7 @@
 
   start.addEventListener('click',async()=>{
     if(busy||!jobs.some(job=>job.result==='pending'))return;
-    busy=true;input.disabled=true;start.disabled=true;progress.hidden=false;progress.max=jobs.length;progress.value=0;
+    busy=true;input.disabled=true;start.disabled=true;if(clear)clear.hidden=true;progress.hidden=false;progress.max=jobs.length;progress.value=0;
     entry.textContent='导入中';done.textContent='后台继续';
     try{
       for(let index=0;index<jobs.length;index++){
@@ -127,6 +152,7 @@
       if(!dialog.open)toast(status.textContent);
     }finally{
       busy=false;input.disabled=false;input.value='';start.hidden=true;done.textContent='完成';
+      if(clear)clear.hidden=!jobs.length;
       entry.innerHTML='导入<span class="action-detail">文件</span>';
     }
   });

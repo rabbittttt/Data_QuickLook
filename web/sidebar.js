@@ -43,7 +43,7 @@
   backdrop.addEventListener('click',()=>setOpen(false));
   panel.addEventListener('click',event=>{
     if(!mobile.matches||!open)return;
-    if(event.target.closest('[data-page],.brand,#allData,#startCompare')){
+    if(event.target.closest('[data-page],.brand,#startCompare')){
       setOpen(false,{restoreFocus:false});if(!modalOpen())focusMain();
     }else if(event.target.closest('#importButton')){
       // A native dialog now owns focus; don't return it to the menu toggle.
@@ -55,7 +55,7 @@
     if(event.key!=='Enter'||event.isComposing)return;
     event.preventDefault();clearTimeout(searchTimer);
     state.query=search.value.trim();
-    go(state.query?'search':'home',{background:true});
+    go(state.query?'search':(state.lastNonSearchPage||'home'),{background:true});
     if(mobile.matches){setOpen(false,{restoreFocus:false});focusMain();}
   });
 

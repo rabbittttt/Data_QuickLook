@@ -43,7 +43,7 @@ async function tableData(id){
 function tableById(id){return state.tables.find(t=>t.id===id);}
 function activeTables(){return state.tables.filter(t=>!t.archived);}
 function dispose(){state.charts.forEach(c=>c.dispose());state.charts=[];}
-function chart(element,option){if(!element)return;const instance=echarts.init(element);instance.setOption({color:colors,textStyle:{color:'#606775',fontFamily:'Segoe UI, Microsoft YaHei'},animation:false,...option,tooltip:{borderColor:chartGrid,textStyle:{color:'#0b0d17'},...option.tooltip}});state.charts.push(instance);return instance;}
+function chart(element,option){if(!element)return;const instance=echarts.init(element);instance.setOption({color:colors,textStyle:{color:'#606775',fontFamily:'"Noto Sans SC","Source Han Sans SC","PingFang SC","Microsoft YaHei UI","Segoe UI",sans-serif'},animation:false,...option,tooltip:{backgroundColor:'#fff',borderColor:chartGrid,borderWidth:1,padding:[8,12],textStyle:{color:'#0b0d17',fontSize:12},extraCssText:'box-shadow:0 8px 20px rgba(15,23,42,.1);border-radius:8px;',...option.tooltip}});state.charts.push(instance);return instance;}
 window.addEventListener('resize',()=>state.charts.forEach(c=>c.resize()));
 if(typeof MutationObserver==='function')new MutationObserver(()=>{if($('#dialog').open&&typeof uiFeedback==='function')uiFeedback($('#dialog'),'dialog');}).observe($('#dialog'),{attributes:true,attributeFilter:['open']});
 $('.brand').onclick=e=>{e.preventDefault();go('home');};
@@ -82,7 +82,9 @@ function catalogStamp(result){return JSON.stringify([result.tables.map(t=>[t.id,
 function catalogStatus(result){
   state.status=result.status;
   $('#tableCount').textContent=activeTables().length;
-  $('#syncStatus').textContent=state.catalogPending?'新数据待加载':result.status.busy?'正在同步…':result.status.errors.length?`${result.status.errors.length} 个文件需检查`:'已同步 · '+(result.status.last_sync?.slice(11)||'本地数据');
+  const syncEl=$('#syncStatus');
+  syncEl.textContent=state.catalogPending?'新数据待加载':result.status.busy?'正在同步…':result.status.errors.length?`${result.status.errors.length} 个文件需检查`:'已同步 · '+(result.status.last_sync?.slice(11)||'本地数据');
+  if(syncEl.dataset)syncEl.dataset.state=state.catalogPending?'pending':result.status.busy?'busy':result.status.errors.length?'error':'ok';
   $('#syncButton').disabled=result.status.busy;
   if(typeof renderCatalogUpdateNotice==='function')renderCatalogUpdateNotice();
 }
@@ -111,7 +113,8 @@ function applyPendingCatalog(){
 }
 function trackRequestedSync(){
   clearTimeout(syncProgressTimer);
-  $('#syncButton').disabled=true;$('#syncStatus').textContent='正在同步…';
+  $('#syncButton').disabled=true;
+  const syncEl=$('#syncStatus');syncEl.textContent='正在同步…';if(syncEl.dataset)syncEl.dataset.state='busy';
   syncProgressTimer=setTimeout(refreshSyncProgress,1000);
 }
 async function refreshSyncProgress(){
@@ -123,11 +126,12 @@ async function refreshSyncProgress(){
     if(state.status?.busy)syncProgressTimer=setTimeout(refreshSyncProgress,5000);
   }catch(e){
     $('#syncButton').disabled=false;
-    $('#syncStatus').textContent='同步状态获取失败，请重试';toast(e.message);
+    const syncEl=$('#syncStatus');syncEl.textContent='同步状态获取失败，请重试';if(syncEl.dataset)syncEl.dataset.state='error';toast(e.message);
   }
 }
 function go(page,{background=false}={}){
   if(page==='raw'||page==='health')page='explore';
+  if(page!=='search')state.lastNonSearchPage=page;
   const moved=state.page!==page;state.page=page;location.hash=page;
   $('#nav').querySelectorAll('button').forEach(b=>{const active=b.dataset.page===page;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
   const rendering=render(),token=renderToken;
@@ -194,19 +198,27 @@ function overviewSeries(table, rows){
 }
 async function home(token){
 const tables=activeTables(),recommended=recommend();
+if(!tables.length){
+  $('#main').innerHTML=tabHeading('数据概览')+`<div class="panel empty empty-hero"><div class="empty-hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div><h2>欢迎使用数据速查</h2><p>导入 Excel 文件或同步工作空间后，系统会自动识别表格区域、生成趋势概览并支持多维度图表对比。</p><button id="emptyImport" class="primary">导入 Excel 文件</button></div>`;
+  $('#emptyImport')?.addEventListener('click',()=>$('#importButton').click());
+  return;
+}
 const metrics=[
-  ['数据文件',new Set(tables.map(t=>t.file_path)).size,'持续汇集的本地数据','M3 4h4l2 2h8v10H3z'],
-  ['已识别区域',tables.length,'覆盖多个文件与工作表','M3 4h14v12H3zM3 8h14M8 8v8'],
-  ['可选参数',tables.reduce((n,t)=>n+t.fields.length,0),'全部字段均可进入对比','M4 5h12M4 10h12M4 15h12M8 3v4M12 8v4M7 13v4'],
-  ['已导入行',tables.reduce((n,t)=>n+t.row_count,0),'包含明细、汇总和辅助区','M4 15V9m4 6V5m4 10v-4m4 4V3'],
+  ['数据文件',new Set(tables.map(t=>t.file_path)).size,'查看原始表格与文件','M3 4h4l2 2h8v10H3z','explore'],
+  ['已识别区域',tables.length,'进入数据管理核对区域','M3 4h14v12H3zM3 8h14M8 8v8','explore'],
+  ['可选参数',tables.reduce((n,t)=>n+t.fields.length,0),'打开工作台配置对比','M4 5h12M4 10h12M4 15h12M8 3v4M12 8v4M7 13v4','compare'],
+  ['已导入行',tables.reduce((n,t)=>n+t.row_count,0),'包含明细、汇总和辅助区','M4 15V9m4 6V5m4 10v-4m4 4V3','explore'],
 ];
-const cards=recommended.map((t,i)=>`<article class="card"><div class="cardtop"><h3>${esc(metricFields(t)[0].name)} · ${esc(chooseDimension(t))}</h3><span class="tag">${/日期|月份/.test(chooseDimension(t))?'趋势分析':'分类对比'}</span><p title="${esc(t.relative_path)}">${esc(t.file_name)} / ${esc(t.sheet_name)}</p></div><div class="mini-chart" id="mini${i}"></div><div class="cardfoot"><span>${t.row_count} 行 · ${esc(t.range_ref)}</span><button class="link" data-recommend="${t.id}" disabled>打开分析 ↗</button></div></article>`).join('');
-$('#main').innerHTML=tabHeading('数据概览')+`<div class="stats">${metrics.map(([label,value,sub,icon])=>`<div class="stat"><div class="stat-head"><span>${label}</span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icon}"/></svg></div><b>${fmt(value)}</b><span>${sub}</span></div>`).join('')}</div><div class="sectionhead"><div><h2>推荐分析</h2><p>根据字段类型生成起点，可随时调整指标与口径</p></div></div><div class="cards overview-cards">${cards}</div>`+(tables.length?'':empty('暂无数据','','<button id="emptyImport">导入文件</button>'));
-$('#emptyImport')?.addEventListener('click',()=>$('#importButton').click());
+const cards=recommended.map((t,i)=>`<article class="card"><div class="cardtop"><h3>${esc(metricFields(t)[0].name)} · ${esc(chooseDimension(t))}</h3><span class="tag">${/日期|月份/.test(chooseDimension(t))?'趋势分析':'分类对比'}</span><p title="${esc(t.relative_path)}">${esc(t.file_name)} / ${esc(t.sheet_name)}</p></div><div class="mini-chart mini-chart-loading" id="mini${i}" aria-busy="true">${'<span class="chart-skeleton-bar"></span>'.repeat(5)}</div><div class="cardfoot"><span>${t.row_count} 行 · ${esc(t.range_ref)}</span><button class="link" data-recommend="${t.id}" disabled>打开分析 ↗</button></div></article>`).join('');
+$('#main').innerHTML=tabHeading('数据概览')+`<div class="stats">${metrics.map(([label,value,sub,icon,target])=>`<button type="button" class="stat stat-card" data-stat-nav="${target}"><div class="stat-head"><span>${label}</span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icon}"/></svg></div><b>${fmt(value)}</b><span>${sub}</span></button>`).join('')}</div><div class="sectionhead"><div><h2>推荐分析</h2><p>根据字段类型生成起点，点击卡片即可调整指标与口径</p></div></div><div class="cards overview-cards">${cards}</div>`;
+document.querySelectorAll('[data-stat-nav]').forEach(el=>el.onclick=()=>{
+  if(el.dataset.statNav==='compare')state.openBuilder=true;
+  go(el.dataset.statNav);
+});
 await Promise.all(recommended.map(async(t,i)=>{
   let data;
   try{data=await tableData(t.id);}catch{
-    if(token===renderToken)$('#mini'+i).textContent='暂时无法读取此图表';
+    if(token===renderToken){const el=$('#mini'+i);el.classList.remove('mini-chart-loading');el.removeAttribute('aria-busy');el.innerHTML='<div class="mini-chart-error">暂时无法读取此图表</div>';}
     return;
   }
   if(token!==renderToken)return;
@@ -215,22 +227,28 @@ await Promise.all(recommended.map(async(t,i)=>{
   try{
     series=overviewSeries(t,data.rows);
     points=aggregateRows(data,series);
-  }catch(error){target.textContent=error.message;return;}
+  }catch(error){target.classList.remove('mini-chart-loading');target.removeAttribute('aria-busy');target.innerHTML=`<div class="mini-chart-error">${esc(error.message)}</div>`;return;}
+  target.classList.remove('mini-chart-loading');target.removeAttribute('aria-busy');target.innerHTML='';
   const temporal=chartAxisIsTime(series,[...points.keys()]);
   card.querySelector('h3').textContent=series.label;
   card.querySelector('.tag').textContent=temporal?'趋势分析':'分类对比';
   button.disabled=false;
-  button.onclick=()=>{
+  const openAnalysis=()=>{
     loadChartDraftFromSeries(series);
     draft.previewActive=true;
     state.openBuilder=true;state.chartPreview=null;go('compare');
   };
+  button.onclick=openAnalysis;
+  const cardTop=card.querySelector('.cardtop');
+  cardTop.classList.add('cardtop-clickable');
+  cardTop.onclick=openAnalysis;
+  const pct=typeof percentageSeries==='function'&&percentageSeries(series);
   const values=temporal?orderedTemporalKeys([points]).slice(-14).map(k=>[k,points.get(k)])
     :[...points].filter(([,v])=>v!==null).sort((a,b)=>b[1]-a[1]).slice(0,5).reverse();
-  chart($('#mini'+i),{tooltip:{trigger:'axis',confine:true},grid:{left:12,right:25,top:22,bottom:20,containLabel:true},
-    xAxis:{type:temporal?'category':'value',data:temporal?values.map(v=>v[0]):undefined,splitLine:{lineStyle:{color:chartGrid,type:'dashed'}},axisLabel:{fontSize:11,hideOverlap:true}},
-    yAxis:{type:temporal?'value':'category',data:temporal?undefined:values.map(v=>v[0]),splitLine:{lineStyle:{color:chartGrid,type:'dashed'}},axisTick:{show:false},axisLine:{show:false},axisLabel:{width:90,overflow:'truncate',fontSize:11}},
-    series:[{type:temporal?'line':'bar',data:values.map(v=>v[1]),barMaxWidth:16,connectNulls:false,symbolSize:5,itemStyle:{borderRadius:[0,5,5,0],color:colors[0]},...(temporal?{lineStyle:{width:2},areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(40,89,245,.18)'},{offset:1,color:'rgba(40,89,245,0)'}])}}:{})}]});
+  chart($('#mini'+i),{tooltip:{trigger:'axis',confine:true,axisPointer:{type:temporal?'line':'shadow'},valueFormatter:v=>typeof chartValue==='function'?chartValue(v,pct):fmt(v)},grid:{left:12,right:22,top:18,bottom:18,containLabel:true},
+    xAxis:{type:temporal?'category':'value',data:temporal?values.map(v=>v[0]):undefined,splitLine:{lineStyle:{color:chartGrid,type:'dashed'}},axisLabel:temporal?{fontSize:11,hideOverlap:true}:{fontSize:11,formatter:v=>typeof compactAxisValue==='function'?compactAxisValue(v,pct):fmt(v)}},
+    yAxis:{type:temporal?'value':'category',data:temporal?undefined:values.map(v=>v[0]),splitLine:{lineStyle:{color:chartGrid,type:'dashed'}},axisTick:{show:false},axisLine:{show:false},axisLabel:temporal?{fontSize:11,formatter:v=>typeof compactAxisValue==='function'?compactAxisValue(v,pct):fmt(v)}:{width:90,overflow:'truncate',fontSize:11}},
+    series:[{type:temporal?'line':'bar',data:values.map(v=>v[1]),barMaxWidth:16,connectNulls:false,symbolSize:5,itemStyle:{borderRadius:temporal?0:[0,5,5,0],color:colors[0]},...(temporal?{lineStyle:{width:2},areaStyle:{color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:'rgba(40,89,245,.18)'},{offset:1,color:'rgba(40,89,245,0)'}])}}:{})}]});
 }));}
 function bindTableActions(){document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>tableById(b.dataset.view)?.archived?viewTable(b.dataset.view):openOriginal(b.dataset.view));document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>configureChart(b.dataset.add,b.dataset.metric));}
 function bindRegionRows(root,table,data,{initialPreview=false}={}){
@@ -267,7 +285,7 @@ $('#correctSave').onclick=async()=>{try{$('#correctSave').disabled=true;await ap
 }
 async function renderChartCanvas(token){
   if(state.chartType==='horizontal'){state.chartType='bar';state.axisSwapped=true;}
-  $('#main').innerHTML=tabHeading('图表展示')+`<div class="studio-layout"><section><div class="panel"><div class="chart-section-heading"><h2>图表画布</h2><span id="chartStage" class="preview-status" role="status"></span></div><div class="charttools"><label>图表 <select id="chartType">${options(['auto','bar','line','facet','table'],state.chartType)}</select></label><label>显示 <select id="chartLimit">${options(['10','20','50','100','全部'],String(state.limit))}</select></label><button id="swapAxes">${state.axisSwapped?'恢复默认方向':'切换 X / Y'}</button><button id="saveView">☆ 保存分析</button><button id="png">导出图表</button></div><p id="recommendNote" class="meta" role="status"></p><div id="facetControls" class="charttools" aria-label="分面图分页" style="display:none"></div><div id="compareChart" class="compare-chart"></div></div><details class="numeric-details"><summary>查看数值明细、差值与导出</summary><div class="panel"><div class="sectionhead" style="margin-top:0"><h2>数值对比</h2><button id="exportCompare">导出 CSV</button></div><label class="meta"><input id="baseline" type="checkbox" ${state.baseline?'checked':''}> 口径与单位相同，计算相对第一组的差值和变化率</label><div id="compareGrid" style="margin-top:16px"></div><p class="meta">基准为 0 或缺失时，变化率留空。不同时间粒度不计算组间差值。</p></div></details></section></div>`;
+  $('#main').innerHTML=tabHeading('图表展示')+`<div class="studio-layout"><div class="studio-canvas-column"><section><div class="panel" id="chartCanvasPanel" data-stage="applied"><div class="chart-section-heading"><h2>图表画布</h2><span id="chartStage" class="preview-status stage-pill" role="status" data-stage="applied"></span></div><div class="charttools"><label>图表 <select id="chartType">${options(['auto','bar','line','facet','table'],state.chartType)}</select></label><label>显示 <select id="chartLimit">${options(['10','20','50','100','全部'],String(state.limit))}</select></label><button id="swapAxes">${state.axisSwapped?'恢复默认方向':'切换 X / Y'}</button><button id="saveView">☆ 保存分析</button><button id="png">导出图表</button></div><div id="chartMetaBadges" class="chart-meta-badges"></div><p id="recommendNote" class="meta recommend-note" role="status"></p><div id="facetControls" class="charttools" aria-label="分面图分页" style="display:none"></div><div id="compareChart" class="compare-chart"></div></div><details class="numeric-details"><summary>查看数值明细、差值与导出</summary><div class="panel"><div class="sectionhead" style="margin-top:0"><h2>数值对比</h2><button id="exportCompare">导出 CSV</button></div><label class="meta"><input id="baseline" type="checkbox" ${state.baseline?'checked':''}> 口径与单位相同，计算相对第一组的差值和变化率</label><div id="compareGrid" style="margin-top:16px"></div><p class="meta">基准为 0 或缺失时，变化率留空。不同时间粒度不计算组间差值。</p></div></details></section></div></div>`;
   const chartNames={auto:'推荐默认',bar:'分组柱状',line:'趋势折线',facet:'独立分面',table:'仅表格'};
   Array.from($('#chartType').options).forEach(o=>o.textContent=chartNames[o.value]);
   await Promise.all((state.chartPreview||state.basket).map(s=>tableData(s.id).catch(()=>null)));if(token!==renderToken)return;
@@ -330,6 +348,15 @@ function drawComparison(){
   const orderMismatch=type!=='facet'&&new Set(valid.map(s=>s.axisOrder||'auto')).size>1;
   const axisReason=temporalFlags.some(Boolean)&&temporalFlags.some(value=>!value)?'时间与分类横轴不同':incompatibleTime?'时间粒度或年份口径不同':'分类横轴的维度不同，或无法确认类别含义一致';
   $('#recommendNote').textContent=(state.chartPreview?'草稿预览 · 尚未应用。':'已应用 · ')+(incompatibleAxes?axisReason+'，已强制独立分面；各组使用自己的横轴，不计算组间差值。':temporal?'推荐趋势折线；同粒度时间自动对齐，缺失值保留断点。':'推荐分类柱状图，多系列并排显示。')+` 共 ${valid.length} 条系列，${paging?'本页':'图中'}显示 ${displayCount} 个数据项。${swapped?' 已交换 X / Y 轴。':''}`+(valid.length>20?' 系列较多，可用图例筛选或切换分面查看；已保留全部选择。':'')+(orderMismatch?' 共用横轴按第一组的排序设置。':'')+(errors.length?' 未绘制：'+errors.join('；'):'');
+  const stage=state.chartPreview?'preview':'applied';
+  const canvasPanel=$('#chartCanvasPanel');if(canvasPanel?.dataset)canvasPanel.dataset.stage=stage;
+  const stageEl=$('#chartStage');if(stageEl?.dataset)stageEl.dataset.stage=stage;
+  const metaBadges=$('#chartMetaBadges');
+  if(metaBadges&&'innerHTML'in metaBadges){
+    const typeText=type==='table'?'仅表格':type==='facet'?'独立分面':type==='line'?'趋势折线':'分组柱状';
+    metaBadges.innerHTML=[`<span class="chart-badge">${typeText}</span>`,`<span class="chart-badge">${valid.length} 条系列</span>`,`<span class="chart-badge">${displayCount} 个数据项</span>`,...(swapped?['<span class="chart-badge">已交换 X/Y</span>']:[])].join('');
+  }
+  $('.numeric-details')?.classList?.toggle?.('table-only-active',type==='table');
   const rows=incompatibleAxes?groups.flatMap((g,i)=>ownKeys[i].map(k=>({'系列':labels[i],'对比项':k,'数值':g.get(k)??null}))):keys.map(k=>{const row={'对比项':k};groups.forEach((g,i)=>row[labels[i]]=g.get(k)??null);if(state.baseline&&groups.length>1){const base=groups[0].get(k);groups.slice(1).forEach((g,j)=>{const value=g.get(k);row[labels[j+1]+' 差值']=value==null||base==null?null:value-base;row[labels[j+1]+' 变化率%']=value==null||base==null||base===0?null:(value-base)/base*100;});}return row;});
   $('#baseline').disabled=incompatibleAxes;
   $('#compareGrid').innerHTML=rows.length?grid(rows.slice(0,300),Object.keys(rows[0]))+(rows.length>300?`<p class="meta">预览前 300 / ${rows.length} 行；导出 CSV 包含全部行和系列。</p>`:''):'<div class="empty">没有匹配的数据，请调整筛选或维度。</div>';
@@ -341,7 +368,7 @@ function drawComparison(){
   const valueAxis={type:'value',splitLine:{lineStyle:{color:chartGrid,type:'dashed'}}};
   const series=drawIndexes.map(i=>{const g=groups[i],seriesKeys=type==='facet'?ownShown[i]:shown;return {name:labels[i],type:type==='line'||type==='facet'&&temporalFlags[i]?'line':'bar',data:swapped?seriesKeys.map(k=>[g.get(k)??null,k]):seriesKeys.map(k=>g.get(k)??null),connectNulls:false,barMaxWidth:26,symbolSize:6,lineStyle:{width:2,type:['solid','dashed','dotted'][i%3]},symbol:['circle','rect','triangle','diamond'][i%4]};});
   $('#compareChart').setAttribute?.('aria-label','本页图表系列：'+drawIndexes.map(i=>labels[i]).join('；')+'。全部系列的数值明细可在下方展开查看。');
-  let option={tooltip:{trigger:'axis',confine:true},legend:{type:'scroll',top:0,textStyle:{fontSize:11},tooltip:{show:true},formatter:name=>name.length>36?name.slice(0,18)+'…'+name.slice(-16):name},grid:{left:20,right:24,top:50,bottom:38,containLabel:true},xAxis:swapped?valueAxis:categoryAxis,yAxis:swapped?categoryAxis:valueAxis,series};
+  let option={tooltip:{trigger:'axis',confine:true,axisPointer:{type:type==='line'?'line':'shadow'}},legend:{type:'scroll',top:0,textStyle:{fontSize:11},tooltip:{show:true},formatter:name=>name.length>36?name.slice(0,18)+'…'+name.slice(-16):name},grid:{left:20,right:24,top:50,bottom:38,containLabel:true},xAxis:swapped?valueAxis:categoryAxis,yAxis:swapped?categoryAxis:valueAxis,series};
   if(type==='facet'){
     const height=230;$('#compareChart').style.height=Math.max(450,drawIndexes.length*height)+'px';option.legend.show=false;
     option.grid=drawIndexes.map((_,pageIndex)=>({left:70,right:25,top:pageIndex*height+35,height:150}));
@@ -358,24 +385,54 @@ function drawComparison(){
     }
   }
   const allPercent=valid.length>0&&valid.every(percentageSeries);
-  if(type==='facet'){(swapped?option.xAxis:option.yAxis).forEach((axis,i)=>axis.axisLabel={...(axis.axisLabel||{}),formatter:v=>chartValue(v,percentageSeries(valid[drawIndexes[i]]))});}
-  else {const axis=swapped?option.xAxis:option.yAxis;axis.axisLabel={...(axis.axisLabel||{}),formatter:v=>chartValue(v,allPercent)};}
+  if(type==='facet'){(swapped?option.xAxis:option.yAxis).forEach((axis,i)=>axis.axisLabel={...(axis.axisLabel||{}),formatter:v=>compactAxisValue(v,percentageSeries(valid[drawIndexes[i]]))});}
+  else {const axis=swapped?option.xAxis:option.yAxis;axis.axisLabel={...(axis.axisLabel||{}),formatter:v=>compactAxisValue(v,allPercent)};}
   option.series.forEach((s,i)=>s.tooltip={valueFormatter:v=>chartValue(Array.isArray(v)?v[0]:v,percentageSeries(valid[drawIndexes[i]]))});
   chart($('#compareChart'),option);
 }
 function views(){try{return JSON.parse(localStorage.getItem('shujian-views')||'[]');}catch{return[];}}
-function saveView(){$('#dialogBody').innerHTML='<div class="eyebrow">SAVE ANALYSIS</div><h2>保存这组对比</h2><div class="formgrid"><label>分析名称<input id="viewName" placeholder="例如：M8 与 M9 锁单对比"></label><button class="primary" id="confirmSave">保存</button></div>';$('#dialog').showModal();$('#confirmSave').onclick=()=>{const name=$('#viewName').value.trim();if(!name)return toast('请输入分析名称');const all=views();all.push({name,basket:structuredClone(state.basket),type:state.chartType,axisSwapped:state.axisSwapped,limit:state.limit,baseline:state.baseline,date:new Date().toLocaleDateString('zh-CN')});try{localStorage.setItem('shujian-views',JSON.stringify(all));$('#dialog').close();toast('已保存。同步数据后再次打开会使用最新数据。');}catch{toast('浏览器存储不可用，请导出分析数据');}};}
+function saveView(){$('#dialogBody').innerHTML='<div class="eyebrow">SAVE ANALYSIS</div><h2>保存这组对比</h2><form id="saveViewForm" class="formgrid"><label>分析名称<input id="viewName" placeholder="例如：M8 与 M9 锁单对比" required></label><button type="submit" class="primary" id="confirmSave">保存</button></form>';$('#dialog').showModal();$('#viewName').focus();$('#saveViewForm').onsubmit=event=>{event.preventDefault();const name=$('#viewName').value.trim();if(!name)return toast('请输入分析名称');const all=views();all.push({name,basket:structuredClone(state.basket),type:state.chartType,axisSwapped:state.axisSwapped,limit:state.limit,baseline:state.baseline,date:new Date().toLocaleDateString('zh-CN')});try{localStorage.setItem('shujian-views',JSON.stringify(all));$('#dialog').close();toast('已保存。同步数据后再次打开会使用最新数据。');}catch{toast('浏览器存储不可用，请导出分析数据');}};}
+function renameView(index){
+  const all=views(),item=all[index];if(!item)return;
+  $('#dialogBody').innerHTML=`<div class="eyebrow">RENAME ANALYSIS</div><h2>重命名分析</h2><form id="renameViewForm" class="formgrid"><label>分析名称<input id="renameViewInput" value="${esc(item.name)}" required></label><button type="submit" class="primary">保存名称</button></form>`;
+  $('#dialog').showModal();$('#renameViewInput').focus();$('#renameViewInput').select();
+  $('#renameViewForm').onsubmit=event=>{
+    event.preventDefault();
+    const name=$('#renameViewInput').value.trim();if(!name)return toast('请输入分析名称');
+    item.name=name;
+    try{localStorage.setItem('shujian-views',JSON.stringify(all));$('#dialog').close();saved();toast('已更新分析名称');}catch{toast('浏览器存储不可用');}
+  };
+}
 function saved(){
-  const all=views();$('#main').innerHTML=tabHeading('收藏的分析')+(all.length?`<div class="cards">${all.map((v,i)=>`<article class="card saved-card"><span class="tag">${v.basket.length} 个系列</span><h3 style="margin-top:14px">${esc(v.name)}</h3><p>${esc(v.date)} · ${esc(v.basket.map(s=>s.businessMetric||s.metric).join(' / '))}</p><button class="primary" data-openview="${i}">打开分析 →</button> <button data-deleteview="${i}">移除收藏</button></article>`).join('')}</div>`:empty('还没有收藏的分析','在对比分析中选择「保存分析」，下次即可直接打开。'));
+  const chartNames={auto:'推荐默认',bar:'分组柱状',line:'趋势折线',facet:'独立分面',table:'仅表格'};
+  const all=views();
+  const undoBanner=state.savedUndo?`<div class="undo-banner" role="status"><span>已移除「${esc(state.savedUndo.item.name)}」</span><button type="button" id="undoSavedDelete">撤销移除</button></div>`:'';
+  $('#main').innerHTML=tabHeading('收藏的分析')+undoBanner+(all.length?`<div class="cards">${all.map((v,i)=>`<article class="card saved-card"><div class="saved-card-head"><span class="tag">${v.basket.length} 个系列</span><span class="tag">${esc(chartNames[v.type||'auto']||'推荐默认')}</span></div><h3>${esc(v.name)}</h3><p>${esc(v.date)} · ${esc(v.basket.map(s=>s.businessMetric||s.metric).join(' / '))}</p><div class="saved-card-actions"><button class="primary" data-openview="${i}">打开分析 →</button><button data-renameview="${i}">重命名</button><button data-deleteview="${i}">移除收藏</button></div></article>`).join('')}</div>`:empty('还没有收藏的分析','在对比分析中选择「保存分析」，下次即可直接打开。'));
+  $('#undoSavedDelete')?.addEventListener?.('click',()=>{
+    const entry=state.savedUndo;if(!entry)return;
+    const list=views();list.splice(Math.min(entry.index,list.length),0,entry.item);
+    try{localStorage.setItem('shujian-views',JSON.stringify(list));state.savedUndo=null;saved();toast('已恢复收藏的分析');}catch{toast('恢复失败');}
+  });
   document.querySelectorAll('[data-openview]').forEach(b=>b.onclick=()=>{
-    const v=all[Number(b.dataset.openview)];state.basket=normalizeSeriesIds(structuredClone(v.basket));state.chartType=v.type||'auto';state.axisSwapped=!!v.axisSwapped;state.limit=v.limit??'全部';state.baseline=!!v.baseline;state.chartPreview=null;state.chartUndo=null;state.openBuilder=false;state.builderOpen=false;state.seriesManagerOpen=false;
+    const v=all[Number(b.dataset.openview)];state.basket=normalizeSeriesIds(structuredClone(v.basket));state.chartType=v.type||'auto';state.axisSwapped=!!v.axisSwapped;state.limit=v.limit??'全部';state.baseline=!!v.baseline;state.chartPreview=null;state.chartUndo=null;state.openBuilder=false;state.builderOpen=false;state.seriesManagerOpen=false;state.savedUndo=null;
     const first=state.basket[0];
     if(typeof loadChartDraftFromSeries==='function')loadChartDraftFromSeries(first);
     else if(typeof resetChartDraft==='function')resetChartDraft(first?.id||'',first?.metric||'');
     if(typeof draft!=='undefined'){draft.previewActive=false;delete draft.editUid;}
     persistBasket();go('compare');
   });
-  document.querySelectorAll('[data-deleteview]').forEach(b=>b.onclick=()=>{all.splice(Number(b.dataset.deleteview),1);localStorage.setItem('shujian-views',JSON.stringify(all));saved();});
+  document.querySelectorAll('[data-renameview]').forEach(b=>b.onclick=()=>renameView(Number(b.dataset.renameview)));
+  document.querySelectorAll('[data-deleteview]').forEach(b=>b.onclick=()=>{
+    if(b.dataset.armed!=='true'){
+      b.dataset.armed='true';b.textContent='确认移除？';b.classList.add('danger-confirm');
+      setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='移除收藏';b.classList.remove('danger-confirm');}},4000);
+      return;
+    }
+    const index=Number(b.dataset.deleteview);
+    const removed=all.splice(index,1)[0];
+    state.savedUndo=removed?{item:removed,index}:null;
+    localStorage.setItem('shujian-views',JSON.stringify(all));saved();
+  });
 }
 async function search(token){
   const query=state.query;
@@ -392,38 +449,48 @@ async function search(token){
   if(hits.length)summary.push('每表展示最多 3 条示例。');
 
   const terms=query.toLowerCase().split(/\s+/).filter(Boolean);
+  const pattern=terms.length?new RegExp('('+terms.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','gi'):null;
+  const highlight=value=>{
+    const text=String(value??'');
+    if(!pattern)return esc(text);
+    let out='',last=0;
+    for(const match of text.matchAll(pattern)){
+      out+=esc(text.slice(last,match.index))+'<mark class="search-hl">'+esc(match[0])+'</mark>';
+      last=match.index+match[0].length;
+    }
+    return out+esc(text.slice(last));
+  };
   const cards=hits.map(({table,rows})=>{
     const id=esc(table.id);
     const fields=table.fields.filter(field=>terms.some(term=>field.name.toLowerCase().includes(term))).slice(0,8);
-    const chips=fields.map(field=>`<button class="fieldchip" data-add="${id}" data-metric="${esc(field.name)}">${esc(field.name)} ＋</button>`).join('');
+    const chips=fields.map(field=>`<button class="fieldchip" data-add="${id}" data-metric="${esc(field.name)}">${highlight(field.name)} ＋</button>`).join('');
     const examples=rows.map(row=>{
       const values=Object.entries(row).filter(([key])=>!key.startsWith('_')).slice(0,8)
-        .map(([key,value])=>`${esc(key)} <b>${esc(fmt(value))}</b>`).join(' · ');
+        .map(([key,value])=>`${esc(key)} <b>${highlight(fmt(value))}</b>`).join(' · ');
       return `<div class="resultrow"><span class="tag">行 ${esc(row._source_row)}</span> ${values}</div>`;
     }).join('');
-    return `<article class="panel"><div class="sectionhead" style="margin:0 0 12px"><div><h3>${esc(table.table_name)}</h3><p>${esc(table.relative_path)} / ${esc(table.sheet_name)} / ${esc(table.range_ref)}</p></div><button data-view="${id}">浏览数据 →</button></div><p class="meta">${chips}</p>${examples}</article>`;
+    return `<article class="panel"><div class="sectionhead" style="margin:0 0 12px"><div><h3>${highlight(table.table_name)}</h3><p>${esc(table.relative_path)} / ${esc(table.sheet_name)} / ${esc(table.range_ref)}</p></div><button data-view="${id}">浏览数据 →</button></div><p class="meta">${chips}</p>${examples}</article>`;
   }).join('');
   const noResults=result.content_truncated?'已检索范围内没有匹配数据':'没有找到匹配数据';
-  $('#main').innerHTML=header('全局搜索')+`<p class="search-summary" role="status">${esc(summary.join(''))}</p>`+
+  $('#main').innerHTML=header('全局搜索')+`<p class="search-summary" role="status"><span class="search-query-pill">关键词：${esc(query)}</span><span>${esc(summary.join(''))}</span></p>`+
     (hits.length?`<div class="results">${cards}</div>`:empty(noResults,''));
   bindTableActions();
 }
-$('#allData').onclick=()=>go('explore');
 $('#startCompare').onclick=()=>{
   const builder=state.page==='compare'?$('#studioBuilderShell'):null;
   if(builder){builder.open=true;return;}
   state.openBuilder=true;
   go('compare');
 };
-$('#nav').onclick=e=>{const b=e.target.closest('[data-page]');if(b)go(b.dataset.page);};$('#syncButton').onclick=async()=>{try{$('#syncButton').disabled=true;await api('sync',{});toast('正在更新已导入数据');trackRequestedSync();}catch(e){$('#syncButton').disabled=false;toast(e.message);}};$('#search').oninput=e=>{clearTimeout(searchTimer);state.query=e.target.value.trim();searchTimer=setTimeout(()=>{if(state.query)go('search',{background:true});else go('home',{background:true});},450);};document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){e.preventDefault();$('#search').focus();}});
+$('#nav').onclick=e=>{const b=e.target.closest('[data-page]');if(b)go(b.dataset.page);};$('#syncButton').onclick=async()=>{try{$('#syncButton').disabled=true;await api('sync',{});toast('正在更新已导入数据');trackRequestedSync();}catch(e){$('#syncButton').disabled=false;toast(e.message);}};$('#search').oninput=e=>{clearTimeout(searchTimer);state.query=e.target.value.trim();searchTimer=setTimeout(()=>{if(state.query)go('search',{background:true});else go(state.lastNonSearchPage||'home',{background:true});},450);};document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){e.preventDefault();$('#search').focus();}});
 window.addEventListener('DOMContentLoaded',async()=>{
   async function loadCatalog(){
     try{await refreshCatalog();}catch(error){
-      $('#syncStatus').textContent='数据服务未连接';
+      const syncEl=$('#syncStatus');syncEl.textContent='数据服务未连接';if(syncEl.dataset)syncEl.dataset.state='error';
       $('#main').innerHTML=empty('数据服务未连接',error.message,'<button id="retryCatalog">重新连接</button>');
       $('#retryCatalog').onclick=async event=>{
         event.currentTarget.disabled=true;
-        $('#syncStatus').textContent='正在连接数据仓库';
+        syncEl.textContent='正在连接数据仓库';if(syncEl.dataset)syncEl.dataset.state='busy';
         await loadCatalog();
       };
       return;
@@ -439,7 +506,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
       try{
         if(await refreshCatalog())go(state.page,{background:true});
       }catch{
-        $('#syncStatus').textContent='连接中断，请检查数据速查服务';
+        const syncEl=$('#syncStatus');syncEl.textContent='连接中断，请检查数据速查服务';if(syncEl.dataset)syncEl.dataset.state='error';
       }finally{pollBusy=false;}
     }
     if(frame)new MutationObserver(checkVisibleCatalog).observe(frame,{attributes:true,attributeFilter:['hidden']});

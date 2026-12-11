@@ -6,7 +6,6 @@
 <title>数据速查</title>
 <link rel="icon" type="image/svg+xml" sizes="any" href="favicon.svg">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="responsive.css">
 <link rel="stylesheet" href="studio.css">
 <link rel="stylesheet" href="ux.css">
 <link rel="stylesheet" href="motion.css">
@@ -33,13 +32,11 @@
     <button data-page="compare"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3v14h14M7 13V9m4 4V6m4 7v-4"/></svg><span>图表展示</span><em id="basketCount">0</em></button>
     <button data-page="saved"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h10v14l-5-4-5 4z"/></svg><span>收藏的分析</span></button>
   </nav>
-  <section class="sidebar-data-actions" aria-label="数据操作"><div class="sync-meta"><span id="syncStatus" role="status">正在连接数据仓库</span><small class="refresh-period">页面每 5 分钟自动刷新</small></div><div class="top-actions">
-      <button id="allData">浏览全部数据</button>
-      <button id="startCompare" class="primary">＋ 新建对比</button>
+  <section class="sidebar-data-actions" aria-label="数据操作"><div class="sync-meta" title="页面每 5 分钟自动刷新"><span class="sync-dot" aria-hidden="true"></span><span id="syncStatus" role="status">正在连接数据仓库</span><small class="refresh-period">每 5 分钟自动刷新</small></div><div class="top-actions">
+      <button id="startCompare" class="btn-soft">＋ 新建对比</button>
       <button id="importButton" class="primary" aria-haspopup="dialog" aria-controls="importDialog">导入<span class="action-detail">文件</span></button><button id="syncButton" aria-label="同步数据">↻ 同步<span class="action-detail">数据</span></button>
     </div>
   </section>
-  <div class="workspace-tools"><span class="workspace-label">本地工作空间</span><span class="storage-note"><span class="dot"></span> 数据保存在本机</span></div>
 </header>
 <div class="app"><div class="compact-header">
   <div class="compact-toolbar"><a class="brand" href="#home" aria-label="数据速查，返回数据概览"><img class="brandmark" src="favicon.svg" width="28" height="28" alt=""><strong>数据速查</strong></a><button id="menuToggle" class="sidebar-toggle" aria-controls="workspaceSidebar" aria-expanded="false">菜单</button></div>
@@ -48,13 +45,19 @@
 <main id="main" tabindex="-1"></main></div>
 <dialog id="dialog"><div id="dialogBody"></div><form method="dialog"><button class="dialog-close" aria-label="关闭对话框">×</button></form></dialog><div id="toast" role="status" aria-live="polite"></div>
 <dialog id="importDialog" aria-labelledby="importTitle">
+  <form method="dialog"><button class="dialog-close" aria-label="关闭导入窗口">×</button></form>
   <h2 id="importTitle">导入 Excel 文件</h2>
   <p class="meta">支持多选 .xlsx、.xlsm，单个文件不超过 256 MB。同名文件会先请你确认，确认后覆盖原文件；取消则跳过该文件。</p>
-  <label class="import-picker" for="importFiles">选择文件<input id="importFiles" type="file" accept=".xlsx,.xlsm" multiple aria-describedby="importStatus"></label>
+  <label class="import-picker import-dropzone" id="importDropzone" for="importFiles">
+    <svg class="import-drop-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+    <span class="import-drop-title">点击选择或拖拽 Excel 文件到此处</span>
+    <span class="import-drop-hint">支持同时选择多个 .xlsx / .xlsm 文件</span>
+    <input id="importFiles" type="file" accept=".xlsx,.xlsm" multiple aria-describedby="importStatus">
+  </label>
   <ul id="importList" class="import-list" aria-label="文件导入结果"></ul>
   <progress id="importProgress" max="1" value="0" aria-label="文件上传进度" hidden></progress>
   <p id="importStatus" class="meta" role="status" aria-live="polite">选择文件后开始导入。</p>
-  <div class="import-actions"><button id="importStart" class="primary" disabled>开始导入</button><form method="dialog"><button id="importDone">关闭</button></form></div>
+  <div class="import-actions"><button id="importClear" type="button" hidden>清空列表</button><button id="importStart" class="primary" disabled>开始导入</button><form method="dialog"><button id="importDone">关闭</button></form></div>
 </dialog>
 <dialog id="importOverwriteDialog" aria-labelledby="importOverwriteTitle" aria-describedby="importOverwriteNote">
   <h2 id="importOverwriteTitle">确认覆盖同名文件？</h2>

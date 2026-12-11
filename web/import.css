@@ -1,35 +1,69 @@
 /* Keep the upload workflow separate from chart settings and source selection. */
-#importDialog,#importOverwriteDialog{max-width:580px}
-#importDialog h2,#importOverwriteDialog h2{font-size:18px}
+#importDialog,#importOverwriteDialog{max-width:560px}
+#importDialog h2,#importOverwriteDialog h2{font-size:18px;padding-right:36px}
 #importOverwriteDialog p{line-height:1.6;overflow-wrap:anywhere}
 .import-conflict-name{font-weight:600;margin-top:14px}
 #importOverwriteDialog .import-actions{flex-wrap:wrap}
 .import-replace{background:#a33455;color:white;border-color:#a33455}
 .import-replace:hover{background:#8a2745;border-color:#8a2745}
 #importDialog .meta{line-height:1.6}
-.import-destination{font-size:12px;line-height:1.6;background:var(--surface-muted);border-radius:6px;padding:8px 10px;margin:12px 0;overflow-wrap:anywhere}
-.import-destination span{display:block;color:var(--text-secondary)}
-.import-target{display:grid;gap:6px;font-size:13px;margin:12px 0}
-.import-target select,.source-settings select{min-width:0;width:100%;max-width:100%}
-#importBatchFolder{overflow-wrap:anywhere}
-.source-settings{max-width:680px;margin:auto}
-.source-settings .formgrid>.meta,.source-settings .source-warning{margin:0}
-.source-settings textarea{width:100%;min-height:100px;resize:vertical;border:1px solid var(--control-border);border-radius:6px;padding:8px 10px;font:inherit;line-height:1.6;color:var(--ink);background:white}
-.source-settings textarea:focus{outline:3px solid var(--focus);outline-offset:2px;border-color:var(--focus)}
-.import-picker{display:grid;gap:6px;font-size:13px;font-weight:600}
-#importFiles{width:100%;max-width:100%;font-size:13px;font-weight:400}
-#importFiles::file-selector-button{border:1px solid var(--control-border);border-radius:5px;background:white;color:var(--ink);padding:6px 10px;margin-right:8px;cursor:pointer}
-.import-list{list-style:none;margin:12px 0;padding:0;max-height:260px;overflow:auto}
+.import-dropzone{
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  margin-top:12px;
+  padding:20px 16px;
+  border:1.5px dashed var(--control-border);
+  border-radius:12px;
+  background:var(--surface-muted);
+  text-align:center;
+  cursor:pointer;
+  transition:border-color .15s ease,background-color .15s ease;
+}
+.import-dropzone:hover,.import-dropzone.drag-over{
+  border-color:var(--primary);
+  background:var(--soft);
+}
+.import-dropzone:focus-within{
+  outline:3px solid var(--focus);
+  outline-offset:2px;
+  border-color:var(--primary);
+}
+.import-drop-icon{
+  width:28px;
+  height:28px;
+  fill:none;
+  stroke:var(--primary);
+  stroke-width:1.75;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+.import-drop-title{font-size:14px;font-weight:600;color:var(--ink)}
+.import-drop-hint{font-size:12px;font-weight:400;color:var(--text-secondary)}
+#importFiles{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  opacity:0;
+  cursor:pointer;
+}
+#importFiles:disabled{cursor:not-allowed}
+.import-list{list-style:none;margin:12px 0;padding:0;max-height:240px;overflow:auto}
+.import-list:empty{display:none}
 .import-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:12px}
 .import-list strong{font-weight:500;overflow-wrap:anywhere}
 .import-list small{color:var(--text-secondary);font-size:12px}
 .import-file-status{grid-column:1/-1;color:var(--text-secondary);overflow-wrap:anywhere}
 .import-list [data-result=error] .import-file-status{color:#a33455}
 .import-list [data-result=saved] .import-file-status{color:#20683d}
-#importProgress{width:100%;height:8px;accent-color:var(--primary)}
-.import-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+#importProgress{width:100%;height:8px;accent-color:var(--primary);margin-top:8px}
+.import-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px;flex-wrap:wrap}
 .import-actions form{margin:0}
+#importClear{margin-right:auto}
 @media(max-width:600px){
-  #importFiles::file-selector-button{min-height:44px}
-  .source-settings textarea{font-size:16px}
+  .import-dropzone{padding:18px 12px}
 }

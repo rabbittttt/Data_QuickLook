@@ -93,14 +93,15 @@ async function chartStudio(token){
   };
   const manager=document.createElement('details');manager.className='applied-series-manager';manager.open=!!state.seriesManagerOpen;
   manager.innerHTML='<summary>管理已应用系列 <span class="meta">编辑 / 移除 · '+state.basket.length+' 条</span></summary>';
-  manager.ontoggle=()=>{state.seriesManagerOpen=manager.open;};
+  const resizeCharts=()=>requestAnimationFrame(()=>state.charts.forEach(c=>c.resize()));
+  manager.ontoggle=()=>{state.seriesManagerOpen=manager.open;resizeCharts();};
   const ribbon=document.createElement('div');ribbon.className='series-ribbon'+(state.basket.length>8?' many-series':'');ribbon.setAttribute('aria-label','已应用系列，较多时可滚动查看和编辑');
   ribbon.innerHTML=state.basket.map((s,i)=>'<div class="series-chip"><button class="series-edit" data-edit-uid="'+esc(s.uid)+'">'+(i+1)+'. '+esc(s.label)+' · 编辑</button><button class="series-remove" data-remove-uid="'+esc(s.uid)+'" aria-label="移除第 '+(i+1)+' 组">×</button></div>').join('')||'<p class="meta">还没有已应用系列，请先选择数据生成图表。</p>';
   manager.append(ribbon);settingsCard.append(manager);
   const builder=document.createElement('details');builder.id='studioBuilderShell';builder.className='studio-builder studio-builder-primary';builder.open=!!state.openBuilder||!state.basket.length||!!draft.editUid||!!draft.previewActive||!!state.builderOpen;
-  builder.ontoggle=()=>{state.builderOpen=builder.open;};
+  builder.ontoggle=()=>{state.builderOpen=builder.open;resizeCharts();};
   builder.innerHTML='<summary class="studio-settings-heading"><strong>图表数据与对比参数</strong><small>统一编辑 · 预览不会改动已应用图表</small></summary><div id="studioBuilder"></div>';settingsCard.append(builder);state.openBuilder=false;
-  $('#main .tab-heading').after(settingsCard);
+  ($('.studio-layout')||$('#main .tab-heading')).prepend(settingsCard);
   $('#undoChartChange')?.addEventListener('click',()=>{state.basket=state.chartUndo;state.chartUndo=null;state.chartPreview=null;loadChartDraftFromSeries(state.basket[0]);persistBasket();go('compare');toast('已撤销上次图表改动');});
   ribbon.querySelectorAll('[data-edit-uid]').forEach(b=>b.onclick=()=>{
     const s=state.basket.find(s=>String(s.uid)===b.dataset.editUid);if(!s)return;
@@ -111,7 +112,7 @@ async function chartStudio(token){
     state.chartUndo=structuredClone(state.basket);
     state.basket=state.basket.filter(s=>String(s.uid)!==b.dataset.removeUid);
     if(String(draft.editUid)===b.dataset.removeUid){delete draft.editUid;draft.previewActive=false;}
-    state.chartPreview=null;persistBasket();go('compare');
+    state.chartPreview=null;persistBasket();go('compare');toast('已移除系列，可点击「撤销上次图表改动」恢复');
   });
   $('#studioNew').onclick=()=>{resetChartDraft(draft.id||state.basket[0]?.id);builder.open=true;mountBuilder(token);};
   const swap=$('#swapAxes');
@@ -342,11 +343,11 @@ async function refreshStudioRecommendations(token,specs,table,data){
   }else if(!isTime&&map.size>1)cards.push({title:'TOP 排名',reason:'同一指标降序，最多显示 8 项',map:new Map([...map].sort((a,b)=>(b[1]??-Infinity)-(a[1]??-Infinity)).slice(0,8)),type:'bar'});
   const shares=cards.at(-1);
   if(shares.type==='bar'&&!percentageSeries(base)&&base.operation==='求和'&&shares.map.size>=2&&shares.map.size<=6&&[...shares.map.values()].every(v=>v!=null&&v>=0)&&[...shares.map.values()].some(v=>v>0))cards.push({title:'所选项数值构成',reason:'仅表示已选项占合计的比重；需确认各项互斥',map:shares.map,type:'pie'});
-  const panel=document.createElement('section');panel.id='studioRecommendations';panel.innerHTML='<div class="sectionhead"><h2>本表分析建议</h2><span class="meta">'+esc(table.table_name+' · '+table.range_ref)+'</span></div><div class="recommend-grid">'+cards.map((c,i)=>'<article class="panel"><h3>'+esc(c.title)+'</h3><p class="meta">'+esc(c.reason)+'</p><div class="recommended-chart" id="studioRec'+i+'"></div></article>').join('')+'</div>';$('#main').append(panel);
+  const panel=document.createElement('section');panel.id='studioRecommendations';panel.innerHTML='<div class="sectionhead"><h2>本表分析建议</h2><span class="meta">'+esc(table.table_name+' · '+table.range_ref)+'</span></div><div class="recommend-grid">'+cards.map((c,i)=>'<article class="panel"><h3>'+esc(c.title)+'</h3><p class="meta">'+esc(c.reason)+'</p><div class="recommended-chart" id="studioRec'+i+'"></div></article>').join('')+'</div>';($('.studio-canvas-column')||$('#main')).append(panel);
   cards.forEach((c,i)=>{
-    const time=c.type==='line',keys=time&&c.spec?.axisOrder!=='source'?orderedTemporalKeys([c.map],c.spec?.axisOrder==='time'):[...c.map.keys()],value=v=>chartValue(v,percentageSeries(base));
+    const time=c.type==='line',keys=time&&c.spec?.axisOrder!=='source'?orderedTemporalKeys([c.map],c.spec?.axisOrder==='time'):[...c.map.keys()],pct=percentageSeries(base),value=v=>chartValue(v,pct),axisVal=v=>typeof compactAxisValue==='function'?compactAxisValue(v,pct):value(v);
     if(c.type==='pie'){chart($('#studioRec'+i),{tooltip:{trigger:'item'},legend:{type:'scroll',bottom:0},series:[{type:'pie',radius:['25%','58%'],data:[...c.map].map(([name,value])=>({name,value})),label:{formatter:'{b}: {d}%'}}]});return;}
-    chart($('#studioRec'+i),{tooltip:{trigger:'axis',confine:true,valueFormatter:value},grid:{left:12,right:12,top:12,bottom:35,containLabel:true},xAxis:{type:time?'category':'value',data:time?keys:undefined,axisLabel:time?{hideOverlap:true}:{formatter:value}},yAxis:{type:time?'value':'category',data:time?undefined:keys,inverse:!time,axisLabel:time?{formatter:value}:{width:85,overflow:'truncate'}},series:[{type:c.type,data:keys.map(k=>c.map.get(k)),connectNulls:false,barMaxWidth:22}]});
+    chart($('#studioRec'+i),{tooltip:{trigger:'axis',confine:true,axisPointer:{type:time?'line':'shadow'},valueFormatter:value},grid:{left:12,right:12,top:12,bottom:35,containLabel:true},xAxis:{type:time?'category':'value',data:time?keys:undefined,axisLabel:time?{hideOverlap:true}:{formatter:axisVal}},yAxis:{type:time?'value':'category',data:time?undefined:keys,inverse:!time,axisLabel:time?{formatter:axisVal}:{width:85,overflow:'truncate'}},series:[{type:c.type,data:keys.map(k=>c.map.get(k)),connectNulls:false,barMaxWidth:22}]});
   });
 }
 
@@ -360,7 +361,7 @@ function regionBounds(region){
 async function inspectRegion(id,token){
   $('#regionInspector')?.remove();
   const panel=document.createElement('section');panel.id='regionInspector';panel.className='region-inspector';
-  panel.textContent='正在读取所选区域…';$('#regionTools').after(panel);
+  panel.textContent='正在读取所选区域…';($('.raw-toolbar')||$('#regionTools')).after(panel);
   try{
     const t=tableById(id),data=await tableData(id);
     if(token!==renderToken||!panel.isConnected||$('#sourceRegion')?.value!==id)return;
@@ -377,7 +378,7 @@ async function rawPage(token){
   if(!files.length){$('#originalBody').innerHTML='<p>暂无已导入文件。</p>';return;}
   if(original.path){original.id=files.find(f=>f.path.toLowerCase()===original.path.toLowerCase())?.id||'';original.path='';}
   if(!files.some(f=>f.id===original.id)){original.id=files[0].id;original.sheet='';}
-  $('#originalBody').innerHTML=`<div class="raw-toolbar"><label>Excel 文件<select id="originalFile">${files.map(f=>`<option value="${f.id}" ${f.id===original.id?'selected':''}>${esc(f.name)}</option>`).join('')}</select></label><button id="originalChart">使用此 Sheet 的数据画图 →</button></div><div class="sheet-tabs" id="sheetTabs" aria-label="工作表"></div><div id="originalGrid">正在读取工作表…</div><div class="pagination"><span id="originalStatus"></span><div><button id="rawLeft">前 30 列</button> <button id="rawRight">后 30 列</button> <button id="rawUp">上 80 行</button> <button id="rawDown">下 80 行</button></div></div><div class="toolbar"><label>跳转至行 <input id="jumpRow" type="number" min="1" value="1" style="width:100px"></label><label>列号 <input id="jumpColumn" type="number" min="1" value="1" style="width:100px"></label><button id="rawJump">跳转</button></div><p class="meta">展示单元格内容及合并布局，不渲染 Excel 内嵌图表、图片和完整样式。公式显示文件上次保存的计算结果。</p>`;
+  $('#originalBody').innerHTML=`<div class="raw-toolbar"><label>Excel 文件<select id="originalFile">${files.map(f=>`<option value="${f.id}" ${f.id===original.id?'selected':''}>${esc(f.name)}</option>`).join('')}</select></label><div id="regionTools" class="raw-region-bar"></div><button id="originalChart">使用此 Sheet 的数据画图 →</button></div><p id="originalSourceWarning" class="source-warning" role="status" hidden></p><div class="sheet-tabs" id="sheetTabs" aria-label="工作表"></div><div id="originalGrid">正在读取工作表…</div><div class="raw-footer"><span id="originalStatus" class="meta"></span><div class="raw-footer-controls"><div class="raw-pager"><button id="rawLeft">前 30 列</button> <button id="rawRight">后 30 列</button> <button id="rawUp">上 80 行</button> <button id="rawDown">下 80 行</button></div><div class="raw-jump-group"><label>行 <input id="jumpRow" type="number" min="1" value="1"></label><label>列 <input id="jumpColumn" type="number" min="1" value="1"></label><button id="rawJump">跳转</button></div></div></div><p class="meta">展示单元格内容及合并布局，不渲染 Excel 内嵌图表、图片和完整样式。公式显示文件上次保存的计算结果。</p>`;
   let loadVersion=0;
   const load=async()=>{const version=++loadVersion;$('#originalGrid').textContent='正在读取工作表…';try{
     const selected=tableById(original.regionId),filePath=files.find(f=>f.id===original.id)?.path;
@@ -394,7 +395,7 @@ async function rawPage(token){
     state.file=files.find(f=>f.id===original.id)?.path||'';
     const regions=activeTables().filter(t=>t.file_path.toLowerCase()===state.file.toLowerCase()&&t.sheet_name===raw.sheet);
     let regionTools=$('#regionTools');
-    if(!regionTools){regionTools=document.createElement('div');regionTools.id='regionTools';regionTools.className='toolbar';$('#sheetTabs').after(regionTools);}
+    if(!regionTools){regionTools=document.createElement('div');regionTools.id='regionTools';regionTools.className='raw-region-bar';$('#sheetTabs').after(regionTools);}
     regionTools.innerHTML=regions.length?`<label>此 Sheet 已识别区域 <select id="sourceRegion"><option value="">整个 Sheet（原始表格）</option>${regions.map(t=>`<option value="${t.id}">${esc(t.table_name+' · '+t.range_ref)}</option>`).join('')}</select></label><button id="regionPreview">字段、筛选与导出</button><button id="regionCorrect">修正识别</button>`:'<p class="meta">此 Sheet 暂无已识别数据，仍可完整浏览原表。</p>';
     if(regions.length){
       if(regions.some(t=>t.id===original.regionId))$('#sourceRegion').value=original.regionId;
@@ -406,10 +407,13 @@ async function rawPage(token){
     $('#regionPreview')?.addEventListener('click',()=>inspectRegion($('#sourceRegion').value,token));
     $('#regionCorrect')?.addEventListener('click',()=>rawDialog($('#sourceRegion').value));
     $('#originalChart').disabled=!regions.length;
+    $('#originalChart').classList.toggle('primary',regions.length>0);
     $('#sheetTabs').innerHTML=raw.sheets.map(s=>`<button class="${s===raw.sheet?'selected':''}" data-sheet="${esc(s)}">${esc(s)}</button>`).join('');
     $('#sheetTabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{original.sheet=b.dataset.sheet;original.regionId='';original.start=original.column=1;load();});
     const endRow=raw.start+raw.rows.length-1,endCol=raw.column+(raw.rows[0]?.length||1)-1;
-    $('#originalGrid').innerHTML='<div class="tablewrap raw-grid"><table><thead><tr><th>行 / 列</th>'+Array.from({length:endCol-raw.column+1},(_,i)=>'<th>'+columnLetter(raw.column+i)+'</th>').join('')+'</tr></thead><tbody>'+raw.rows.map((row,i)=>{const r=raw.start+i;return '<tr><th>'+r+'</th>'+row.map((v,j)=>{const c=raw.column+j;const merge=raw.merges.find(([l,t,rr,b])=>c>=l&&c<=rr&&r>=t&&r<=b);if(merge){const [l,t,rr,b]=merge;if(r!==Math.max(t,raw.start)||c!==Math.max(l,raw.column))return '';return `<td rowspan="${Math.min(b,endRow)-r+1}" colspan="${Math.min(rr,endCol)-c+1}">${esc(v??'')}</td>`;}return '<td>'+esc(v??'')+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table></div>';
+    const isNumericCell=value=>typeof value==='number'||(typeof value==='string'&&/^-?[\d,]+(?:\.\d+)?%?$/.test(value.trim()));
+    const cellAttr=(v,extra='')=>{const text=String(v??'');const numCls=isNumericCell(v)?' class="num"':'';return `${extra}${numCls}${text?` title="${esc(text)}"`:''}`;};
+    $('#originalGrid').innerHTML='<div class="tablewrap raw-grid'+(bounds?' raw-grid-region':'')+'"><table><thead><tr><th>行 / 列</th>'+Array.from({length:endCol-raw.column+1},(_,i)=>'<th>'+columnLetter(raw.column+i)+'</th>').join('')+'</tr></thead><tbody>'+raw.rows.map((row,i)=>{const r=raw.start+i;return '<tr><th>'+r+'</th>'+row.map((v,j)=>{const c=raw.column+j;const merge=raw.merges.find(([l,t,rr,b])=>c>=l&&c<=rr&&r>=t&&r<=b);if(merge){const [l,t,rr,b]=merge;if(r!==Math.max(t,raw.start)||c!==Math.max(l,raw.column))return '';return `<td${cellAttr(v,` rowspan="${Math.min(b,endRow)-r+1}" colspan="${Math.min(rr,endCol)-c+1}"`)}>${esc(v??'')}</td>`;}return `<td${cellAttr(v)}>${esc(v??'')}</td>`;}).join('')+'</tr>';}).join('')+'</tbody></table></div>';
     $('#originalStatus').textContent=`${raw.sheet} · ${bounds?selected.table_name+' · '+selected.range_ref+' · 共 '+(bounds.bottom-bounds.top+1)+' 行 × '+(bounds.right-bounds.left+1)+' 列':'整个 Sheet · 共 '+raw.max_row+' 行 × '+raw.max_col+' 列'} · 当前 ${raw.start}–${endRow} 行 / ${columnLetter(raw.column)}–${columnLetter(endCol)} 列`;
     $('#jumpRow').value=raw.start;$('#jumpColumn').value=raw.column;
     for(const [id,key,delta,disabled] of [['rawLeft','column',-30,raw.column<=(bounds?.left||1)],['rawRight','column',30,endCol>=(bounds?.right||raw.max_col)],['rawUp','start',-80,raw.start<=(bounds?.top||1)],['rawDown','start',80,endRow>=(bounds?.bottom||raw.max_row)]]){const b=$('#'+id);b.disabled=disabled;b.onclick=()=>{original[key]=Math.max(1,original[key]+delta);load();};}

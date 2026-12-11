@@ -30,7 +30,7 @@ assert.match(css,/\.tablewrap\{[^}]*max-width:100%/,'table overflow stays inside
 assert.match(css,/\.studio-builder>summary[^}]*justify-content:flex-start/,'disclosure indicator and label stay grouped');
 
 const mobile=css.slice(css.indexOf('@media(max-width:760px)'));
-assert.match(css,/\.workspace-header\{[^}]*display:grid[^}]*grid-template-areas:"brand search actions tools" "nav nav nav nav"/,'desktop navigation occupies a top toolbar');
+assert.match(css,/\.workspace-header\{[^}]*display:grid[^}]*grid-template-areas:"brand search actions" "nav nav nav"/,'desktop navigation occupies a top toolbar');
 assert.match(css,/#nav \{[^}]*flex-wrap: nowrap[^}]*overflow-x: auto[^}]*scrollbar-width: none/,'tabs stay on one scrollable row');
 assert.match(css,/\.app\{margin-left:0\}/,'content has no child sidebar inset');
 assert.match(css,/main\{max-width:none\}/,'the plotting area uses the available width');
@@ -40,7 +40,7 @@ assert.match(mobile,/body\.sidebar-open\{overflow:hidden\}/,'the modal drawer pr
 assert.match(mobile,/\.sidebar-toggle\{[^}]*min-height:44px/,'the mobile menu opener remains touch-sized');
 assert.match(mobile,/\.sidebar-close\{[^}]*width:44px;min-height:44px/,'the mobile close action remains touch-sized');
 assert.match(css,/\.sidebar-backdrop\[hidden\]\{display:none\}/,'closing the drawer removes its backdrop from hit testing');
-assert.match(mobile,/#nav button,\.workspace-header \.top-actions button,\.workspace-tools button\{min-height:44px/,'navigation and data actions retain touch-sized targets in the drawer');
+assert.match(mobile,/#nav button,\.workspace-header \.top-actions button\{min-height:44px/,'navigation and data actions retain touch-sized targets in the drawer');
 assert.match(mobile,/main\{padding:14px 12px calc\(24px \+ env\(safe-area-inset-bottom\)\)/,'mobile content keeps its bottom safe area');
 assert.match(mobile,/padding:12px max\(12px,env\(safe-area-inset-right\)\) calc\(16px \+ env\(safe-area-inset-bottom\)\) max\(12px,env\(safe-area-inset-left\)\)/,'drawer controls respect device safe areas');
 
@@ -71,6 +71,11 @@ assert.match(mobile,/\.charttools>button\{grid-column:span 2;min-height:44px[^}]
 assert.match(mobile,/#png\{grid-column:span 2\}/,'export no longer forces an additional mobile toolbar row');
 assert.match(css,/\.builder-loading\{display:flex;align-items:center;gap:8px[^}]*background:#f5f7ff/,'loading feedback aligns text and spinner on a quiet surface');
 assert.match(css,/\.builder-loading \.ui-busy-indicator\{flex-shrink:0\}/,'loading spinner retains its dimensions beside wrapped text');
+assert.match(mobile,/\.workspace-header #nav\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,'mobile drawer navigation uses a 2-column grid without being overridden');
+assert.match(mobile,/#compactNav #nav\{[^}]*padding:0 12px/,'compact mobile tab bar trims wide desktop side padding');
+assert.match(css,/@media\(min-width:1180px\)\{[^}]*\.studio-layout:has\(\.studio-builder\[open\],\.applied-series-manager\[open\]\)/,'wide viewports split studio settings beside the chart canvas');
+assert.equal(fs.existsSync('web/responsive.css'),false,'obsolete responsive.css has been removed');
+assert.doesNotMatch(fs.readFileSync('web/style.css','utf8'),/\.rail\{|\.topbar\{/,'obsolete sidebar and topbar rules are removed from style.css');
 assert.equal((css.match(/{/g)||[]).length,(css.match(/}/g)||[]).length,'all CSS blocks close');
 assert.doesNotMatch(css,/overflow-x\s*:\s*hidden/,'responsive layout does not conceal horizontal overflow globally');
 
