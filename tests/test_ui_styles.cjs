@@ -62,12 +62,13 @@ assert.match(mobile,/\.series-choices label,\.mapping-picker \.series-choices la
 assert.match(mobile,/input:not\(\[type=checkbox\]\):not\(\[type=radio\]\),select[^}]*font-size:16px/,'mobile fields avoid small text and focus zoom');
 const sidebarSearch=css.match(/\.workspace-header \.search\{([^}]+)\}/)?.[1];
 const sidebarSearchFocus=css.match(/\.workspace-header \.search:focus-within\{([^}]+)\}/)?.[1];
-assert.match(sidebarSearch,/border:1px solid var\(--control-border\);border-radius:8px;background:var\(--card\)/);
+assert.match(sidebarSearch,/border:1px solid var\(--control-border\);border-radius:var\(--control-radius\);background:var\(--card\)/);
 assert.match(sidebarSearchFocus,/outline:2px solid var\(--focus\)/,'the wrapper draws the keyboard focus for the search input');
 assert.match(css,/--control-height:36px/);
+assert.match(css,/--control-radius:12px/);
 assert.match(mobile,/--control-height:44px/);
-assert.match(css,/button\.primary\{[^}]*min-height:var\(--control-height\)[^}]*font-weight:600/);
-assert.match(css,/\.filter-row\) :is\(select,input[^}]*min-height:var\(--control-height\)[^}]*font-weight:400/);
+assert.match(css,/button\.primary\{[^}]*min-height:var\(--control-height\)[^}]*border-radius:var\(--control-radius\)[^}]*font-weight:600/);
+assert.match(css,/\.filter-row\) :is\(select,input[^}]*min-height:var\(--control-height\)[^}]*border-radius:var\(--control-radius\)[^}]*font-weight:400/);
 assert.ok(contrast(token('primary-hover'))>=4.5,'primary button hover preserves white text contrast');
 assert.match(mobile,/\.series-toolbar>div\{[^}]*justify-content:flex-end/,'mobile chart actions remain together on one row when room permits');
 assert.match(mobile,/\.series-toolbar>\.series-ribbon-label\{width:auto;flex:0 1 auto/,'applied-series count no longer forces a whole toolbar row');
