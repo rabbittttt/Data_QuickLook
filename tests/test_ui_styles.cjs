@@ -41,7 +41,7 @@ assert.match(mobile,/\.sidebar-toggle\{[^}]*min-height:44px/,'the mobile menu op
 assert.match(mobile,/\.sidebar-close\{[^}]*width:44px;min-height:44px/,'the mobile close action remains touch-sized');
 assert.match(css,/\.sidebar-backdrop\[hidden\]\{display:none\}/,'closing the drawer removes its backdrop from hit testing');
 assert.match(mobile,/#nav button,\.workspace-header \.top-actions button\{min-height:44px/,'navigation and data actions retain touch-sized targets in the drawer');
-assert.match(mobile,/main\{padding:14px 12px calc\(24px \+ env\(safe-area-inset-bottom\)\)/,'mobile content keeps its bottom safe area');
+assert.match(mobile,/main\{padding:var\(--dashboard-gap\) var\(--content-gutter\) calc\(24px \+ env\(safe-area-inset-bottom\)\)/,'mobile content keeps its bottom safe area');
 assert.match(mobile,/padding:12px max\(12px,env\(safe-area-inset-right\)\) calc\(16px \+ env\(safe-area-inset-bottom\)\) max\(12px,env\(safe-area-inset-left\)\)/,'drawer controls respect device safe areas');
 
 const sidebar=html.match(/<header\b[^>]*\bid="workspaceSidebar"[^>]*>([\s\S]*?)<\/header>/)?.[1];
