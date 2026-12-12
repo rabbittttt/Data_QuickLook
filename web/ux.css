@@ -1,7 +1,9 @@
 /* Focused usability layer: clean visual hierarchy, contrast, sticky navigation and responsive workbench. */
 :root{
   --focus:#2859f5;
-  --control-border:#8490a2;
+  --control-border:#d8dee8;
+  --control-border-hover:#b7c4d8;
+  --strong-border:#8490a2;
   --control-hover:#edf2ff;
   --primary-hover:#2049d4;
   --control-height:36px;
@@ -17,6 +19,9 @@
   --navigation-height:57px;
   --dashboard-gap:16px;
   --content-gutter:24px;
+}
+@media(prefers-contrast:more){
+  :root{--control-border:var(--strong-border);--control-border-hover:var(--focus)}
 }
 @media(max-width:640px){
   :root{--dashboard-gap:12px}
@@ -49,8 +54,8 @@ main .pagehead h1{margin:0;font-weight:700}
 .tab-heading{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 button,input,select{font:inherit}
-button{padding:7px 12px;border-color:var(--control-border)}
-input,select{border-color:var(--control-border);padding:7px 10px}
+button{padding:7px 12px;border-color:var(--strong-border)}
+input,select{border-color:var(--strong-border);padding:7px 10px}
 button:hover{background:var(--control-hover);border-color:var(--primary)}
 
 button:disabled{cursor:not-allowed}
@@ -59,13 +64,21 @@ button:disabled{cursor:not-allowed}
     .picker-tools,.filter-row,.formgrid,.result-actions,.saved-card-actions,.import-actions,.empty,.catalog-update,
     .undo-banner,.page-actions) button:where(:not(.link)),button.primary{
   min-height:var(--control-height);border-radius:var(--control-radius);padding:6px 12px;font-size:var(--type-body);font-weight:600;line-height:1.4;
-  &:enabled:hover:where(:not(.primary,.danger-confirm,.import-replace)){color:var(--primary-hover)}
+  &:where(:not(.primary,.danger-confirm,.import-replace)){
+    border-color:var(--control-border);
+    &:enabled:hover{border-color:var(--control-border-hover);color:var(--primary-hover)}
+  }
 }
 :is(.studio-fields,.raw-toolbar,.raw-region-bar,.file-scope,.charttools,.toolbar,.formgrid,.picker-tools,
     .preview-bar,.mapping-measures,.filter-row) :is(select,input:where(:not([type=checkbox],[type=radio]))){
+  border-color:var(--control-border);
   min-height:var(--control-height);border-radius:var(--control-radius);padding:5px 12px;font-size:var(--field-size);font-weight:400;line-height:1.4;
+  &:enabled:hover:where(:not(:focus,[aria-invalid=true])){border-color:var(--control-border-hover)}
 }
-button:where(#addFilter,#studioSelectRange,#correctionSource,#closeInspector){border-radius:var(--control-radius)}
+button:where(#addFilter,#studioSelectRange,#correctionSource,#closeInspector){
+  border-radius:var(--control-radius);border-color:var(--control-border);
+  &:enabled:hover{border-color:var(--control-border-hover)}
+}
 button:focus-visible,a:focus-visible,summary:focus-visible,input:focus,select:focus{
   outline:2px solid var(--focus);outline-offset:2px;
 }
@@ -93,7 +106,7 @@ button.link{min-height:32px;padding:4px 6px}
 .applied-series-manager .series-ribbon{max-height:180px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 .series-chip{display:flex;align-items:stretch;gap:4px;max-width:100%;min-width:0}
 .series-ribbon .series-edit{flex:1;min-width:0;padding:7px 10px;white-space:normal;overflow-wrap:anywhere;font-size:13px}
-.series-ribbon .series-remove{position:static;flex:0 0 36px;align-self:center;width:36px;height:36px;min-height:36px;padding:0;border:1px solid #8490a2;border-radius:7px;background:#fff}
+.series-ribbon .series-remove{position:static;flex:0 0 36px;align-self:center;width:36px;height:36px;min-height:36px;padding:0;border:1px solid var(--strong-border);border-radius:7px;background:#fff}
 .series-ribbon .series-remove:hover{background:#fff0f4;border-color:#bb4770}
 
 /* A single aligned disclosure affordance across mapping and advanced controls. */
@@ -208,6 +221,7 @@ mark.search-hl{background:#fef08a;color:inherit;padding:0 2px;border-radius:3px}
 .workspace-header .search input{width:100%;min-width:0;min-height:calc(var(--control-height) - 2px);padding:0;border:0;background:transparent;color:var(--ink);font-size:var(--type-body)}
 .workspace-header .search input::placeholder{color:#606775;opacity:1}
 .workspace-header .search kbd{display:inline-block;font-size:var(--type-note);padding:0 5px;color:#606775;border-color:#c3cbd6;background:#fff}
+.workspace-header .search:hover{border-color:var(--control-border-hover)}
 .workspace-header .search:focus-within{outline:2px solid var(--focus);outline-offset:2px;border-color:var(--focus)}
 .workspace-header .search input:focus{outline:none}
 

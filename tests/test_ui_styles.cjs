@@ -14,12 +14,16 @@ function contrast(a,b='#ffffff'){
 }
 const token=name=>css.match(new RegExp('--'+name+':(#[0-9a-f]{6})'))?.[1];
 assert.ok(contrast(token('focus'))>=3,'keyboard focus meets non-text contrast');
-assert.ok(contrast(token('control-border'))>=3,'form boundaries remain visible against white');
+assert.equal(token('control-border'),'#d8dee8');
+assert.equal(token('control-border-hover'),'#b7c4d8');
+assert.match(css,/@media\(prefers-contrast:more\)\s*\{\s*:root\{[^}]*--control-border:var\(--strong-border\)[^}]*--control-border-hover:var\(--focus\)/);
+assert.ok(contrast(token('strong-border'))>=3,'enhanced contrast keeps form boundaries visible against white');
+assert.ok(contrast(token('focus'),'#f4f6f9')>=3,'focus is visible against the workbench canvas');
 assert.ok(contrast(token('text-secondary'))>=4.5,'secondary body text remains readable');
 const chartPalette=app.match(/const colors=\[([^\]]+)\]/)[1].match(/#[0-9a-f]{6}/g);
 assert.equal(chartPalette.length,6,'the established six-color chart identity remains intact');
 chartPalette.forEach(color=>assert.ok(contrast(color)>=3,`chart stroke ${color} meets non-text contrast on white`));
-assert.match(css,/button:focus-visible,a:focus-visible,summary:focus-visible,input:focus,select:focus/);
+assert.match(css,/button:focus-visible,a:focus-visible,summary:focus-visible,input:focus,select:focus\{[^}]*outline:2px solid var\(--focus\);outline-offset:2px/);
 assert.match(css,/\.studio-builder>summary:focus-visible[^}]*outline:3px solid var\(--focus\)/);
 assert.match(css,/\.tab-heading\{[^}]*position:absolute[^}]*clip-path:inset\(50%\)/,'tab headings are visually hidden and occupy no layout space');
 assert.match(css,/\.series-toolbar\{[^}]*flex-wrap:wrap/,'new-series action has a wrapping toolbar outside the manager');
