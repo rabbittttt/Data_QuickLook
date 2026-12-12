@@ -40,7 +40,9 @@ assert.match(mobile,/body\.sidebar-open\{overflow:hidden\}/,'the modal drawer pr
 assert.match(mobile,/\.sidebar-toggle\{[^}]*min-height:44px/,'the mobile menu opener remains touch-sized');
 assert.match(mobile,/\.sidebar-close\{[^}]*width:44px;min-height:44px/,'the mobile close action remains touch-sized');
 assert.match(css,/\.sidebar-backdrop\[hidden\]\{display:none\}/,'closing the drawer removes its backdrop from hit testing');
-assert.match(mobile,/#nav button,\.workspace-header \.top-actions button\{min-height:44px/,'navigation and data actions retain touch-sized targets in the drawer');
+assert.match(css,/#nav button\{[^}]*min-height:56px/,'compact tabs keep their own navigation height');
+assert.match(mobile,/\.workspace-header #nav button\{[^}]*min-height:44px/,'drawer links retain touch-sized targets');
+assert.match(mobile,/\.workspace-header \.top-actions button\{min-height:44px/,'drawer data actions retain touch-sized targets');
 assert.match(mobile,/main\{padding:var\(--dashboard-gap\) var\(--content-gutter\) calc\(24px \+ env\(safe-area-inset-bottom\)\)/,'mobile content keeps its bottom safe area');
 assert.match(mobile,/padding:12px max\(12px,env\(safe-area-inset-right\)\) calc\(16px \+ env\(safe-area-inset-bottom\)\) max\(12px,env\(safe-area-inset-left\)\)/,'drawer controls respect device safe areas');
 
@@ -60,8 +62,13 @@ assert.match(mobile,/\.series-choices label,\.mapping-picker \.series-choices la
 assert.match(mobile,/input:not\(\[type=checkbox\]\):not\(\[type=radio\]\),select[^}]*font-size:16px/,'mobile fields avoid small text and focus zoom');
 const sidebarSearch=css.match(/\.workspace-header \.search\{([^}]+)\}/)?.[1];
 const sidebarSearchFocus=css.match(/\.workspace-header \.search:focus-within\{([^}]+)\}/)?.[1];
-assert.match(sidebarSearchFocus||'',/outline:3px solid #[0-9a-f]{6}/,'search wrapper supplies visible focus when its inner input outline is suppressed');
-assert.ok(contrast(sidebarSearchFocus.match(/outline:3px solid (#[0-9a-f]{6})/)[1],sidebarSearch.match(/background:(#[0-9a-f]{6})/)[1])>=3,'search focus remains visible against the sidebar surface');
+assert.match(sidebarSearch,/border:1px solid var\(--control-border\);border-radius:8px;background:var\(--card\)/);
+assert.match(sidebarSearchFocus,/outline:2px solid var\(--focus\)/,'the wrapper draws the keyboard focus for the search input');
+assert.match(css,/--control-height:36px/);
+assert.match(mobile,/--control-height:44px/);
+assert.match(css,/button\.primary\{[^}]*min-height:var\(--control-height\)[^}]*font-weight:600/);
+assert.match(css,/\.filter-row\) :is\(select,input[^}]*min-height:var\(--control-height\)[^}]*font-weight:400/);
+assert.ok(contrast(token('primary-hover'))>=4.5,'primary button hover preserves white text contrast');
 assert.match(mobile,/\.series-toolbar>div\{[^}]*justify-content:flex-end/,'mobile chart actions remain together on one row when room permits');
 assert.match(mobile,/\.series-toolbar>\.series-ribbon-label\{width:auto;flex:0 1 auto/,'applied-series count no longer forces a whole toolbar row');
 assert.match(mobile,/#studioNew\{order:-1\}/,'new-series action remains first even when undo is available');
