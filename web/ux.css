@@ -456,7 +456,7 @@ button.stat-card:hover{background:var(--card);border-color:#b7c7f5;box-shadow:va
   .sync-meta{width:100%}
   .refresh-period{margin-left:auto}
   #syncStatus{max-width:none}
-  #nav button,.workspace-header .top-actions button{min-height:44px}
+  .workspace-header .top-actions button{min-height:44px}
   .workspace-header .top-actions{width:100%}
   .workspace-header .top-actions button{flex:1}
   main{padding:var(--dashboard-gap) var(--content-gutter) calc(24px + env(safe-area-inset-bottom))}

@@ -45,6 +45,7 @@ assert.match(mobile,/\.sidebar-toggle\{[^}]*min-height:44px/,'the mobile menu op
 assert.match(mobile,/\.sidebar-close\{[^}]*width:44px;min-height:44px/,'the mobile close action remains touch-sized');
 assert.match(css,/\.sidebar-backdrop\[hidden\]\{display:none\}/,'closing the drawer removes its backdrop from hit testing');
 assert.match(css,/#nav button\{[^}]*min-height:56px/,'compact tabs keep their own navigation height');
+assert.doesNotMatch(mobile,/(?:^|,)\s*#nav button\s*(?:,[^{]+)?\{[^}]*min-height:\s*44px/m,'44px drawer sizing must not override the compact tab strip');
 assert.match(mobile,/\.workspace-header #nav button\{[^}]*min-height:44px/,'drawer links retain touch-sized targets');
 assert.match(mobile,/\.workspace-header \.top-actions button\{min-height:44px/,'drawer data actions retain touch-sized targets');
 assert.match(mobile,/main\{padding:var\(--dashboard-gap\) var\(--content-gutter\) calc\(24px \+ env\(safe-area-inset-bottom\)\)/,'mobile content keeps its bottom safe area');
