@@ -14,7 +14,6 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 from openpyxl import Workbook
-from PIL import Image, ImageChops
 from playwright.sync_api import sync_playwright, expect
 
 
@@ -154,6 +153,8 @@ def capture(browser, base, output, check_values):
 
 
 def differences(reference, output):
+    from PIL import Image, ImageChops
+
     changed = []
     for path in sorted(output.glob('*.png')):
         with Image.open(path) as candidate, Image.open(reference/path.name) as baseline:

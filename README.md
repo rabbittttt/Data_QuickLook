@@ -129,12 +129,12 @@ Get-ChildItem tests/test_*.cjs | ForEach-Object {
 }
 ```
 
-推送及拉取请求会触发 GitHub Actions。验收使用临时发布包和单独的数据目录，记录门户导入与查询、接口耗时、图标摘要，以及桌面和窄屏组件截图。前后版本在同一台运行机上截图，差异图和结果保存在 `quicklook-verification` 构件中。视觉变化供审阅，业务断言失败会阻止验收通过。
+推送及拉取请求会触发 GitHub Actions。验收使用临时发布包和单独的数据目录，记录门户导入与查询、接口耗时、图标摘要，以及桌面和窄屏组件截图。当前版本的截图和结果保存在 `quicklook-verification` 构件中。需要手动比对历史截图时，安装 Pillow 并使用 `--baseline` 指定已有截图目录。
 
 本机复验需要额外的测试依赖。输出目录必须是新目录。
 
 ```powershell
-..\.venv\Scripts\python.exe -m pip install -r requirements.txt playwright Pillow
+..\.venv\Scripts\python.exe -m pip install -r requirements.txt playwright
 ..\.venv\Scripts\python.exe -m playwright install chromium
 ..\.venv\Scripts\python.exe -B scripts/verify_portal.py --output "$env:TEMP/quicklook-check-$(Get-Date -Format yyyyMMddHHmmss)"
 ```
