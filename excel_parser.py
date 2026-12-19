@@ -10,6 +10,8 @@ from typing import Any, Iterable
 from datetime import date, datetime
 
 import pandas as pd
+
+from order_source import is_order_file
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
@@ -208,14 +210,24 @@ def _discover_worksheet(file_path, worksheet):
             yield ParsedTable(file_path, worksheet.title, title, range_ref, frame.reset_index(drop=True), header_row)
 
 
-def discover_tables(path: str | Path, rules=None, notices=None) -> list[ParsedTable]:
+def discover_tables(path: str | Path, rules=None, notices=None, *, read_from=None) -> list[ParsedTable]:
+    """Keep rule matching and table IDs tied to the logical path across source changes."""
     file_path = Path(path).resolve()
     if rules is None:
         snapshot = recognition_rules_snapshot()
         rules = json.loads(snapshot) if snapshot is not None else {}
     relevant = [rule for rule in rules.values() if Path(rule['file']).resolve() == file_path]
-    workbook = load_workbook(file_path, data_only=True, read_only=False)
+    workbook = load_workbook(read_from or file_path, data_only=True, read_only=False)
     try:
+        if file_path.parent.name == '订单汇总' and is_order_file(file_path.name):
+            # The SQLite adapter has normalized its copies already. Apply the
+            # same convention to Excel before automatic and manual parsing.
+            if read_from is None or file_path == read_from:
+                for sheet in workbook.worksheets:
+                    for cell in sheet._cells.values():
+                        value = cell.value
+                        if isinstance(value, (int, float)) and abs(value) > 1.5 and '%' in cell.number_format:
+                            cell.value = value / 100
         discovered = [table for sheet in workbook.worksheets for table in _discover_worksheet(file_path, sheet)]
         for rule in relevant:
             if rule['sheet'] not in workbook.sheetnames:

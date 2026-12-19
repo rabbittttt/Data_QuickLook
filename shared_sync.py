@@ -2,6 +2,7 @@
 
 import time
 
+from order_source import SourceError, is_order_file, missing_names, mode, resolve_files
 from warehouse import file_signature, scan_source_files
 
 
@@ -9,8 +10,34 @@ SCAN_INTERVAL = 5 * 60
 STABLE_INTERVAL = 60
 
 
+def is_shared_order(path, roots):
+    return path.parent.name == '订单汇总' and path.parent.parent in roots and is_order_file(path.name)
+
+
+def select_orders(roots, cache):
+    """Map virtual shared filenames to versioned snapshots or their original Excel files."""
+    orders, errors = {}, []
+    for root in roots:
+        directory = root / '订单汇总'
+        if not directory.resolve().is_relative_to(root):
+            raise SourceError('订单汇总目录超出共享根')
+        selected = resolve_files(directory, cache_dir=cache)
+        if mode() == 'sqlite':
+            missing = missing_names(selected)
+            if missing:
+                errors.append('缺数据：' + '、'.join(missing))
+        for path in selected:
+            if not is_order_file(path.name):
+                continue
+            logical = directory / path.name
+            if not (path.resolve().is_relative_to(root) or path.resolve().is_relative_to(cache)):
+                raise SourceError(f'{path.name} 超出来源目录')
+            orders[logical] = path
+    return orders, errors
+
+
 class SharedFileMonitor:
-    def __init__(self, roots, versions, clock=time.monotonic):
+    def __init__(self, roots, versions, clock=time.monotonic, *, order_cache=None):
         self.roots = roots
         self.versions = versions
         self.clock = clock
@@ -18,12 +45,41 @@ class SharedFileMonitor:
         self.pending = {}
         self.stable_files = {}
         self.errors = []
+        self.order_cache = order_cache
+        self.order_paths = {}
+        self.candidates = {}
 
     def check(self):
         now = self.clock()
-        if now >= self.next_scan:
+        full_scan = now >= self.next_scan
+        roots = self.roots()
+        # During the 60 s observation window the DB can be overwritten in
+        # place. Re-resolve its filenames, not just the immutable cache files.
+        if self.order_cache and (full_scan or any(
+                path in self.candidates and now - observed >= STABLE_INTERVAL
+                for path, (_, observed) in self.pending.items())):
+            try:
+                self.candidates, errors = select_orders(roots, self.order_cache)
+            except SourceError as exc:
+                self.errors = [str(exc)]
+                self.pending.clear()
+                self.next_scan = now + SCAN_INTERVAL
+                return {}, SCAN_INTERVAL
+            if full_scan:
+                self.errors = errors
+                self.order_paths = {p: f for p, f in self.order_paths.items() if p in self.candidates}
+            else:
+                self.pending = {p: v for p, v in self.pending.items()
+                                if not is_shared_order(p, roots) or p in self.candidates}
+        if full_scan:
             self.next_scan = now + SCAN_INTERVAL
-            paths, self.errors = scan_source_files(self.roots())
+            scan_roots = [root for root in roots if root.exists() or not self.candidates]
+            paths, errors = scan_source_files(scan_roots)
+            if self.order_cache:
+                self.errors.extend(errors)
+                paths = [p for p in paths if not is_shared_order(p, roots)] + list(self.candidates)
+            else:
+                self.errors = errors
             versions = self.versions()
             # An inaccessible or removed source must not be treated as stable.
             visible = set(paths)
@@ -31,11 +87,13 @@ class SharedFileMonitor:
             self.stable_files = {path: signature for path, signature in self.stable_files.items() if path in visible}
             for path in paths:
                 try:
-                    signature = file_signature(path)
+                    signature = file_signature(path, self.candidates.get(path))
                     if self.stable_files.get(path) != signature:
                         self.stable_files.pop(path, None)
                     if versions.get(str(path)) == signature:
                         self.pending.pop(path, None)
+                        if path in self.candidates:
+                            self.order_paths[path] = self.candidates[path]
                     elif path not in self.pending or self.pending[path][0] != signature:
                         self.pending[path] = (signature, self.clock())
                 except OSError as exc:
@@ -48,9 +106,11 @@ class SharedFileMonitor:
             if self.clock() - observed_at < STABLE_INTERVAL:
                 continue
             try:
-                current = file_signature(path)
+                current = file_signature(path, self.candidates.get(path))
                 if current == signature:
                     ready[path] = signature
+                    if path in self.candidates:
+                        self.order_paths[path] = self.candidates[path]
                     self.stable_files[path] = signature
                     del self.pending[path]
                 else:

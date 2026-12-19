@@ -39,6 +39,7 @@ class BuildReleaseTests(unittest.TestCase):
         payload = self.destination / "payload"
         paths = {entry["path"] for entry in manifest["files"]}
         self.assertIn("web/新页面.html", paths)
+        self.assertIn("order_source.py", paths)
         self.assertTrue(paths.isdisjoint(excluded))
         self.assertEqual(paths, {p.relative_to(payload).as_posix() for p in payload.rglob("*") if p.is_file()})
         for entry in manifest["files"]:

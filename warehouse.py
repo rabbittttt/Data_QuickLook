@@ -31,9 +31,10 @@ class DatasetNotFound(LookupError):
     """The requested imported dataset is no longer available."""
 
 
-def file_signature(path: Path) -> str:
-    stat = path.stat()
-    return f"{stat.st_mtime_ns}:{stat.st_size}:{PARSER_VERSION}"
+def file_signature(path: Path, read_from: Path | None = None) -> str:
+    stat = (read_from or path).stat()
+    revision = f":{read_from.parent.name}" if read_from and read_from != path else ""
+    return f"{stat.st_mtime_ns}:{stat.st_size}:{PARSER_VERSION}{revision}"
 
 
 def scan_source_files(folder: str | Path | Iterable[str | Path]) -> tuple[list[Path], list[str]]:
@@ -162,13 +163,14 @@ class Warehouse:
             return dict(connection.execute('SELECT path, signature FROM file_versions'))
 
     def sync_files(self, files: list[Path], force: bool = False, errors=None, expected_signatures=None,
-                   *, publish_lock=None) -> ScanResult:
+                   *, publish_lock=None, read_path=None) -> ScanResult:
         errors = list(errors or [])
         commit = publish_lock if publish_lock is not None else nullcontext()
         for file_path in files:
             try:
                 try:
-                    signature = file_signature(file_path)
+                    physical = read_path(file_path) if read_path else file_path
+                    signature = file_signature(file_path, physical)
                 except FileNotFoundError:
                     # An upload may replace the missing path and register it
                     # again while this worker waits for the publication lock.
@@ -185,11 +187,11 @@ class Warehouse:
                 snapshot = recognition_rules_snapshot()
                 rules = json.loads(snapshot) if snapshot is not None else {}
                 notices = []
-                tables = discover_tables(file_path, rules=rules, notices=notices)
+                tables = discover_tables(file_path, rules=rules, notices=notices, read_from=physical)
                 if not tables:
                     raise ValueError('未发现可识别表格，保留上次导入数据')
                 with commit:
-                    if signature != file_signature(file_path):
+                    if signature != file_signature(file_path, read_path(file_path) if read_path else file_path):
                         raise ValueError('文件正在保存，下次刷新重试')
                     if snapshot != recognition_rules_snapshot():
                         if self.file_versions().get(str(file_path)) == signature:

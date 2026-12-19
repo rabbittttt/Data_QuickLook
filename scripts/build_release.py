@@ -17,6 +17,7 @@ RUNTIME_FILES = (
     "app.py",
     "comparison.py",
     "excel_parser.py",
+    "order_source.py",
     "runtime_paths.py",
     "server.py",
     "shared_sync.py",

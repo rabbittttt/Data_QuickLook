@@ -26,8 +26,9 @@ from openpyxl.utils.cell import coordinate_to_tuple, range_boundaries
 from openpyxl.xml.constants import SHEET_MAIN_NS
 from warehouse import DatasetNotFound, Warehouse, file_signature
 from source_paths import source_directories, shared_data_root
-from runtime_paths import data_dir
-from shared_sync import SharedFileMonitor
+from runtime_paths import data_dir, planhub_data_root
+from order_source import database_path, mode
+from shared_sync import SharedFileMonitor, is_shared_order
 
 
 def public_prefix(value):
@@ -59,6 +60,7 @@ LOCK = threading.RLock()
 SYNC_LOCK = threading.Lock()
 SHARED_PENDING = {}
 SHARED_FILES = frozenset()
+ORDER_PATHS = {}
 STATUS = {'busy': False, 'errors': [], 'last_sync': None}
 MAX_IMPORT_BYTES = 256 * 1024 * 1024
 SEARCH_SLOTS = threading.BoundedSemaphore(2)
@@ -97,7 +99,8 @@ def sync_worker():
                 shared_versions = dict(SHARED_PENDING)
                 SHARED_PENDING.clear()
             files = list(dict.fromkeys([*STORE.uploaded_files(), *shared_versions]))
-            result = STORE.sync_files(files, expected_signatures=shared_versions, publish_lock=LOCK)
+            result = STORE.sync_files(files, expected_signatures=shared_versions, publish_lock=LOCK,
+                                      read_path=workbook_path)
             STATUS.update(asdict(result), last_sync=time.strftime('%Y-%m-%d %H:%M:%S'))
         except Exception as exc:
             STATUS['errors'] = [str(exc)]
@@ -121,16 +124,34 @@ def request_sync(shared_versions=None):
 
 def shared_sources():
     root = shared_data_root(ROOT)
+    if root is None and mode() != 'excel':
+        # A DB-only installation need not create empty shared Excel folders.
+        base = planhub_data_root(ROOT) / 'shared'
+        if mode() == 'sqlite' or database_path(base / '订单汇总').exists():
+            root = base
     return [root] if root is not None else []
 
 
+def workbook_path(path):
+    """Resolve only the stable selection. Never fall through to a stale Excel during startup."""
+    path = Path(path)
+    if path.parent.name == '订单汇总' and is_shared_order(path, shared_sources()) and mode() != 'excel':
+        selected = ORDER_PATHS.get(path)
+        if selected is None:
+            raise FileNotFoundError(f'{path.name} 尚无稳定版本')
+        return selected
+    return path
+
+
 def watch_shared(stop):
-    global SHARED_FILES
-    monitor = SharedFileMonitor(shared_sources, STORE.file_versions)
+    global SHARED_FILES, ORDER_PATHS
+    monitor = SharedFileMonitor(shared_sources, STORE.file_versions, order_cache=DATA_DIR / '.order-source')
     while not stop.is_set():
         try:
             ready, delay = monitor.check()
-            SHARED_FILES = frozenset(monitor.stable_files)
+            with LOCK:
+                SHARED_FILES = frozenset(monitor.stable_files)
+                ORDER_PATHS = dict(monitor.order_paths)
             STATUS['shared_errors'] = list(monitor.errors)
             if ready:
                 request_sync(ready)
@@ -293,7 +314,7 @@ def workbook_stats(indexed_paths, sources, *, include_unindexed=True):
         if containing_source(path, sources) is None:
             continue
         try:
-            info = path.stat()
+            info = workbook_path(path).stat()
         except OSError:
             continue
         if S_ISREG(info.st_mode):
@@ -324,7 +345,7 @@ def workbook_list(*, sources=None, stats=None):
 
 
 def workbook_info(path):
-    book = load_workbook(path, read_only=True, data_only=True)
+    book = load_workbook(workbook_path(path), read_only=True, data_only=True)
     try:
         return {'sheets': [sheet.title for sheet in book.worksheets]}
     finally:
@@ -345,13 +366,14 @@ def save_recognition(table, range_ref, name):
         raise ValueError('区域需包含一行表头及至少一行数据，例如 A2:F80')
 
     source = Path(table['file_path'])
-    signature = file_signature(source)
+    physical = workbook_path(source)
+    signature = file_signature(source, physical)
     snapshot = recognition_rules_snapshot()
     rules = json.loads(snapshot) if snapshot is not None else {}
     key = table['file_path'] + '|' + table['sheet_name'] + '|' + table['range_ref'].split(':')[0]
     rules[key] = {'file': table['file_path'], 'sheet': table['sheet_name'], 'range': range_ref,
                   'name': (name or '').strip() or table['table_name'], 'original': table['range_ref']}
-    parsed = discover_tables(source, rules=rules)
+    parsed = discover_tables(source, rules=rules, read_from=physical)
     if not any(area.sheet_name == table['sheet_name'] and area.range_ref == range_ref for area in parsed):
         raise ValueError('原工作表或区域已变更，请同步后重新选择')
 
@@ -371,7 +393,7 @@ def save_recognition(table, range_ref, name):
             published = True
 
         with LOCK:
-            if signature != file_signature(source):
+            if signature != file_signature(source, workbook_path(source)):
                 raise ValueError('工作簿在解析期间已变化，请同步后重新选择')
             if snapshot != recognition_rules_snapshot():
                 raise ValueError('识别规则在解析期间已变化，请重新提交')
@@ -422,7 +444,9 @@ def sheet_layout(sheet):
 
 def original_sheet(path, sheet_name=None, start=1, column=1, *, page_columns=30):
     """Read source cells independently of inferred tables. Never save the workbook."""
-    book = load_workbook(path, read_only=True, data_only=True, keep_links=False)
+    path = Path(path)
+    physical = workbook_path(path)
+    book = load_workbook(physical, read_only=True, data_only=True, keep_links=False)
     try:
         sheets = [sheet.title for sheet in book.worksheets]
         missing_sheet = sheet_name if sheet_name and sheet_name not in sheets else None
@@ -435,8 +459,18 @@ def original_sheet(path, sheet_name=None, start=1, column=1, *, page_columns=30)
         start = min(max(1, start), max_row)
         column = min(max(1, column), max_col)
         bottom, right = min(start+79, max_row), min(column+page_columns-1, max_col)
-        rows = [list(row) for row in sheet.iter_rows(
-            min_row=start, max_row=bottom, min_col=column, max_col=right, values_only=True)]
+        order = is_shared_order(path, shared_sources())
+
+        def display(cell):
+            value = cell.value
+            if order and isinstance(value, (int, float)) and '%' in (cell.number_format or ''):
+                # Database copies already store ratios, including values above 150%.
+                percent = value * 100 if physical != path or abs(value) <= 1.5 else value
+                return f"{percent:.12g}%"
+            return value
+
+        rows = [[display(cell) for cell in row] for row in sheet.iter_rows(
+            min_row=start, max_row=bottom, min_col=column, max_col=right)]
         while len(rows) < bottom - start + 1:
             rows.append([None] * (right - column + 1))
         merges = [bounds for bounds in ranges if bounds[1] <= bottom and bounds[3] >= start
