@@ -2,7 +2,7 @@
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
-from urllib.parse import urlparse, urlsplit, parse_qs, parse_qsl, quote, urlencode, unquote
+from urllib.parse import urlparse, urlsplit, parse_qs, parse_qsl, urlencode, unquote
 from xml.parsers.expat import ParserCreate
 from dataclasses import asdict
 from html import escape, unescape
@@ -539,7 +539,8 @@ class Handler(SimpleHTTPRequestHandler):
             url = urlsplit(self.path)
             mount = PUBLIC_PREFIX.rstrip('/')
             if url.path == mount:
-                self.redirect_path(PUBLIC_PREFIX, url.query)
+                # Relative targets keep any outer gateway path, e.g. HIMA's /hima-apps/<key>/.
+                self.redirect_path(mount.rsplit('/', 1)[-1] + '/', url.query)
                 return False
             if url.path.startswith(PUBLIC_PREFIX):
                 self.path = url.path[len(mount):] + ('?' + url.query if url.query else '')
@@ -564,17 +565,13 @@ class Handler(SimpleHTTPRequestHandler):
                 versions[asset] = hashlib.sha256(asset.read_bytes()).hexdigest()[:16]
             query = [(key, value) for key, value in parse_qsl(url.query) if key != 'v']
             query.append(('v', versions[asset]))
-            if PUBLIC_PREFIX != '/':
-                resource_path = PUBLIC_PREFIX + quote(asset.relative_to(root).as_posix(), safe='/')
             versioned = url._replace(path=resource_path, query=urlencode(query)).geturl()
             return match['prefix'] + escape(versioned, quote=True) + match['quote']
 
+        # Asset and API URLs stay relative to the page. A gateway may mount the
+        # public prefix below its own path, so a root-absolute prefix would bypass it.
         html = re.sub(r'(?P<prefix>\b(?:src|href)=(?P<quote>[\"\x27]))(?P<url>[^\"\x27]+)(?P=quote)',
                       version_asset, body.decode('utf-8'))
-        if PUBLIC_PREFIX != '/':
-            html = re.sub(r'<head\b[^>]*>', lambda match: match[0] +
-                          f'\n<meta name="quicklook-base" content="{PUBLIC_PREFIX}">',
-                          html, count=1, flags=re.IGNORECASE)
         return html.encode('utf-8')
 
     def send_head(self):
@@ -582,7 +579,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path.is_dir():
             url = urlsplit(self.path)
             if not url.path.endswith('/'):
-                self.redirect_path(PUBLIC_PREFIX + url.path.lstrip('/') + '/', url.query)
+                self.redirect_path(url.path.rstrip('/').rsplit('/', 1)[-1] + '/', url.query)
                 return None
             path = path / 'index.html'
         if not path.is_file():

@@ -71,7 +71,7 @@ $env:DATA_QUICKLOOK_PUBLIC_ORIGIN = 'https://planhub.example.com'
 
 - `DATA_QUICKLOOK_DATA_DIR` 指定持久目录，内含 `warehouse.db`、`recognition.json` 和上传原件 `uploads/`。版本切换时让旧实例退出，再用同一持久目录启动新实例。
 - `SHARED_DATA_ROOT` 指向包含「订单汇总」「原始销量」等子目录的共享根。显式相对值按来源基目录解析：优先 `DATA_QUICKLOOK_SOURCE_BASE`，其次为显式 `DATA_QUICKLOOK_DATA_DIR` 的上一级，均未指定时为项目目录。留空则使用 `PLANHUB_DATA_ROOT/shared/` 或默认的 `../工作台数据/shared/`。工作台正式启动时会传入实际路径。
-- 门户固定入口为 `/quicklook/`，整个子树代理到本机服务 `127.0.0.1:9473`。代理保留或剥离前缀均可，须保留查询参数、请求方法、上传正文和内容长度。导入上限为 256 MiB。CSV 和图表图片由浏览器根据已加载的数据生成。
+- 门户固定入口为 `/quicklook/`，整个子树代理到本机服务 `127.0.0.1:9473`。代理保留或剥离前缀均可，须保留查询参数、请求方法、上传正文和内容长度。页面内的资源、接口和跳转均使用相对地址，网关可将入口挂在其他路径下（如 HIMA 内嵌的 `/hima-apps/<会话>/quicklook/`）。导入上限为 256 MiB。CSV 和图表图片由浏览器根据已加载的数据生成。
 - 将 `DATA_QUICKLOOK_PUBLIC_ORIGIN` 设为实际门户的协议、域名及非默认端口。后端仅接受回环 Host 或该配置指定的 Host，写入请求的 Origin 须与门户来源或本地 HTTP 来源匹配。健康检查使用后端 `GET /healthz` 或门户 `GET /quicklook/healthz`，返回 `{"ok":true,"app":"quicklook"}`。
 - 门户侧只需确认固定入口、通用前缀代理、上传限制和健康探针。后续升级时切换服务指向新版 `payload/server.py`，沿用原持久目录、监听端口和公共前缀，然后重启数据速查。新增前缀内接口不需要另加代理规则。
 

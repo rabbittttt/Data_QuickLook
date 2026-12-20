@@ -7,7 +7,8 @@ from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
-from urllib.parse import quote
+from urllib.parse import quote, urljoin
+import re
 
 import server
 
@@ -55,15 +56,31 @@ class PortalPrefixTests(unittest.TestCase):
 
     def test_prefixed_and_stripped_requests_share_versioned_assets(self):
         status, headers, _ = self.request('/quicklook?mode=test')
-        self.assertEqual((status, headers['Location']), (307, '/quicklook/?mode=test'))
+        self.assertEqual((status, headers['Location']), (307, 'quicklook/?mode=test'))
         status, headers, page = self.request('/quicklook/')
         self.assertEqual(status, 200)
-        self.assertIn(b'<meta name="quicklook-base" content="/quicklook/">', page)
-        self.assertIn(b'href="/quicklook/style.css?v=', page)
+        self.assertNotIn(b'quicklook-base', page)
+        self.assertIn(b'href="style.css?v=', page)
         self.assertEqual(self.request('/')[2], page)
         self.assertEqual(self.request('/quicklook/', headers={'If-None-Match': headers['ETag']})[0], 304)
         for path in ('/quicklook/style.css', '/style.css'):
             self.assertEqual(self.request(path)[2], b'body{}')
+
+    def test_links_and_redirects_stay_below_an_outer_gateway_path(self):
+        # HIMA serves each app below /hima-apps/<key>/; only that path carries its session.
+        outer = 'http://planhub.example/hima-apps/abc/quicklook/'
+        _, _, page = self.request('/quicklook/')
+        links = re.findall(rb'(?:src|href)="([^"]+)"', page)
+        self.assertTrue(links)
+        for link in links:
+            self.assertTrue(urljoin(outer, link.decode()).startswith(outer), link)
+        (Path(server.ROOT) / 'web' / 'vendor').mkdir()
+        status, headers, _ = self.request('/quicklook/vendor')
+        self.assertEqual(status, 307)
+        self.assertEqual(urljoin('http://planhub.example/hima-apps/abc/quicklook/vendor', headers['Location']),
+                         outer + 'vendor/')
+        _, headers, _ = self.request('/quicklook')
+        self.assertEqual(urljoin('http://planhub.example/hima-apps/abc/quicklook', headers['Location']), outer)
 
     def test_generic_api_mount_preserves_query_and_supports_health(self):
         self.patch_value('data', lambda dataset_id: {'id': dataset_id})
