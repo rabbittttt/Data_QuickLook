@@ -8,6 +8,7 @@ from dataclasses import asdict
 from html import escape, unescape
 from io import BytesIO
 import json
+import mimetypes
 import os
 import hashlib
 import re
@@ -511,6 +512,10 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT / 'web'), **kwargs)
 
+    def diagnose(self, message, *args):
+        # Searchable "[diag]" lines in stderr.log explain static and access failures.
+        self.log_message('[diag] ' + message, *args)
+
     def redirect_path(self, path, query):
         self.send_response(307)
         self.send_header('Location', path + ('?' + query if query else ''))
@@ -522,7 +527,9 @@ class Handler(SimpleHTTPRequestHandler):
             return False
         hosts = self.headers.get_all('Host', [])
         public_host = urlsplit(PUBLIC_ORIGIN).netloc.casefold() if PUBLIC_ORIGIN else None
+        self.original_path = self.path
         if len(hosts) != 1 or not (is_local_host(hosts[0]) or hosts[0].casefold() == public_host):
+            self.diagnose('rejected host %r for %s; allowed loopback or %r', hosts, self.path, public_host)
             self.close_connection = True
             self.send_json({'error': '访问地址不匹配'}, 403)
             return False
@@ -579,12 +586,14 @@ class Handler(SimpleHTTPRequestHandler):
                 return None
             path = path / 'index.html'
         if not path.is_file():
+            self.diagnose('static missing %s -> %s', getattr(self, 'original_path', self.path), path)
             return super().send_head()
         try:
             body = path.read_bytes()
             if path.suffix.lower() == '.html':
                 body = self.versioned_html(path, body)
-        except OSError:
+        except OSError as exc:
+            self.diagnose('static unreadable %s: %s', path, exc)
             self.send_error(404, 'File not found')
             return None
         # Content validators stay correct after Git pulls even when timestamps match.
@@ -593,13 +602,17 @@ class Handler(SimpleHTTPRequestHandler):
         candidates = [value.strip().removeprefix('W/')
                       for value in self.headers.get('If-None-Match', '').split(',')]
         unchanged = etag in candidates or '*' in candidates
+        content_type = self.guess_type(str(path))
+        if content_type == 'text/html':
+            content_type += '; charset=utf-8'
+        self.diagnose('static %s -> %s %d %s %d bytes host=%s dest=%s', getattr(self, 'original_path', self.path),
+                      os.path.relpath(path, ROOT / 'web'),
+                      304 if unchanged else 200, content_type, len(body),
+                      self.headers.get('Host'), self.headers.get('Sec-Fetch-Dest', '-'))
         self.send_response(304 if unchanged else 200)
         self.send_header('Cache-Control', 'no-cache')
         self.send_header('ETag', etag)
         if not unchanged:
-            content_type = self.guess_type(str(path))
-            if content_type == 'text/html':
-                content_type += '; charset=utf-8'
             self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(body)))
         self.end_headers()
@@ -712,6 +725,7 @@ class Handler(SimpleHTTPRequestHandler):
         host = self.headers.get('Host', '')
         local_origin = 'http://' + host if is_local_host(host) else None
         if origin and origin not in (local_origin, PUBLIC_ORIGIN):
+            self.diagnose('rejected origin %r host %r for %s; allowed %r', origin, host, self.path, PUBLIC_ORIGIN)
             return self.send_json({'error': '来源不匹配'}, 403)
         if urlparse(self.path).path == '/api/import':
             slots = IMPORT_SLOTS
@@ -753,6 +767,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({'error': '请求内容不是有效的 JSON'}, 400)
             if not isinstance(payload, dict):
                 raise ValueError('请求内容必须是 JSON 对象')
+            if self.path == '/api/client-diagnostics':
+                self.diagnose('client %s', json.dumps(payload, ensure_ascii=False)[:2000])
+                return self.send_json({'logged': True})
             if self.path == '/api/sync':
                 request_sync()
                 return self.send_json({'started': True})
@@ -763,6 +780,23 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_json({'error': '接口不存在'}, 404)
         except Exception as exc:
             self.send_api_error(self.path, exc)
+
+
+def startup_diagnostics():
+    """Describe settings that differ between machines, for stderr.log."""
+    web = ROOT / 'web'
+    lines = [f'[diag] python {sys.version.split()[0]} at {sys.executable}',
+             f'[diag] web {web} prefix {PUBLIC_PREFIX} origin {PUBLIC_ORIGIN or "-"} data {DATA_DIR}']
+    missing = [name for name in ('index.html', 'style.css', 'app.js', 'favicon.svg', 'vendor/echarts.min.js')
+               if not (web / name).is_file()]
+    if missing:
+        lines.append('[diag] missing web files: ' + ', '.join(missing))
+    # SimpleHTTPRequestHandler would otherwise use these system associations.
+    for extension in ('.html', '.css', '.js', '.svg'):
+        system = mimetypes.guess_type('asset' + extension)[0]
+        if system != Handler.extensions_map[extension]:
+            lines.append(f'[diag] system file type for {extension} is {system!r}; serving {Handler.extensions_map[extension]}')
+    return lines
 
 
 DEFAULT_PORT = 9473
@@ -821,6 +855,7 @@ def run_server(open_browser=False, port=DEFAULT_PORT):
         stop = threading.Event()
         threading.Thread(target=watch_shared, args=(stop,), daemon=True).start()
         request_sync()  # Recheck persisted uploads with this parser version on every startup.
+        print('\n'.join(startup_diagnostics()), file=sys.stderr, flush=True)
         print(f'{APP_TITLE}: {url}', flush=True)
         if open_browser:
             # The listening socket is ready before the browser can request the page.

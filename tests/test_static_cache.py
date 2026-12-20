@@ -2,6 +2,7 @@
 from html.parser import HTMLParser
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
+import json
 import mimetypes
 import os
 from pathlib import Path
@@ -67,6 +68,14 @@ class StaticCacheTests(unittest.TestCase):
             connection.request(method, path, headers=headers or {})
             response = connection.getresponse()
             return response.status, dict(response.getheaders()), response.read()
+        finally:
+            connection.close()
+
+    def post_json(self, path, payload):
+        connection = HTTPConnection('127.0.0.1', self.httpd.server_port, timeout=5)
+        try:
+            connection.request('POST', path, json.dumps(payload), {'Content-Type': 'application/json'})
+            return connection.getresponse().status
         finally:
             connection.close()
 
@@ -144,6 +153,27 @@ class StaticCacheTests(unittest.TestCase):
         for path, kind in expected.items():
             with self.subTest(path=path):
                 self.assertEqual(self.request(path)[1]['Content-Type'], kind)
+
+    def test_diagnostic_log_records_types_missing_assets_rejections_and_associations(self):
+        messages = []
+        with patch.object(QuietHandler, 'log_message', lambda _self, fmt, *args: messages.append(fmt % args)):
+            self.request('/style.css', {'Sec-Fetch-Dest': 'style'})
+            self.request('/missing.svg')
+            self.request('/', {'Host': 'planhub.invalid'})
+            self.request('/api/sync', {'Origin': 'http://evil.invalid', 'Content-Type': 'application/json'}, 'POST')
+            self.post_json('/api/client-diagnostics', {'stylesheets': ['style.css?v=1'], 'images': []})
+        log = '\n'.join(messages)
+        self.assertRegex(log, r'\[diag\] static /style.css -> style.css 200 text/css 16 bytes host=127.0.0.1:\d+ dest=style')
+        self.assertIn('[diag] static missing /missing.svg', log)
+        self.assertIn("[diag] rejected host ['planhub.invalid']", log)
+        self.assertIn("[diag] rejected origin 'http://evil.invalid'", log)
+        self.assertIn('[diag] client {"stylesheets": ["style.css?v=1"], "images": []}', log)
+        original = mimetypes.types_map.get('.css')
+        mimetypes.add_type('text/plain', '.css')
+        self.addCleanup(mimetypes.add_type, original, '.css')
+        lines = server.startup_diagnostics()
+        self.assertIn("[diag] system file type for .css is 'text/plain'; serving text/css", lines)
+        self.assertIn('[diag] missing web files: vendor/echarts.min.js', lines)
 
     def test_missing_assets_stay_404_and_api_responses_remain_uncacheable(self):
         self.assertEqual(self.request('/missing.svg')[0], 404)

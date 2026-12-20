@@ -483,6 +483,13 @@ $('#startCompare').onclick=()=>{
   go('compare');
 };
 $('#nav').onclick=e=>{const b=e.target.closest('[data-page]');if(b)go(b.dataset.page);};$('#syncButton').onclick=async()=>{try{$('#syncButton').disabled=true;await api('sync',{});toast('正在更新已导入数据');trackRequestedSync();}catch(e){$('#syncButton').disabled=false;toast(e.message);}};$('#search').oninput=e=>{clearTimeout(searchTimer);state.query=e.target.value.trim();searchTimer=setTimeout(()=>{if(state.query)go('search',{background:true});else go(state.lastNonSearchPage||'home',{background:true});},450);};document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){e.preventDefault();$('#search').focus();}});
+// Stylesheets or images refused by the browser are reported to the service log.
+window.addEventListener('load',()=>{
+  const stylesheets=[...document.querySelectorAll('link[rel="stylesheet"]')].filter(link=>{try{return !link.sheet||!link.sheet.cssRules.length;}catch{return false;}}).map(link=>link.getAttribute('href'));
+  const images=[...document.images].filter(image=>image.complete&&!image.naturalWidth).map(image=>image.getAttribute('src'));
+  if(!stylesheets.length&&!images.length)return;
+  fetch(apiUrl('client-diagnostics'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({stylesheets,images,page:location.pathname,embedded:!!window.frameElement,agent:navigator.userAgent})}).catch(()=>{});
+});
 window.addEventListener('DOMContentLoaded',async()=>{
   async function loadCatalog(){
     try{await refreshCatalog();}catch(error){
