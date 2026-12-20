@@ -2,6 +2,7 @@
 from html.parser import HTMLParser
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
+import mimetypes
 import os
 from pathlib import Path
 import tempfile
@@ -129,6 +130,20 @@ class StaticCacheTests(unittest.TestCase):
                 self.assertEqual(head_headers['ETag'], headers['ETag'])
                 self.assertEqual(int(head_headers['Content-Length']), len(body))
                 self.assertEqual(head_body, b'')
+
+    def test_page_assets_keep_browser_types_despite_wrong_windows_associations(self):
+        # Windows registry associations are loaded into mimetypes and can be wrong.
+        wrong = {'.css': 'text/plain', '.js': 'application/x-javascript', '.svg': 'application/octet-stream',
+                 '.html': 'application/xhtml+xml'}
+        for extension, kind in wrong.items():
+            original = mimetypes.types_map.get(extension)
+            mimetypes.add_type(kind, extension)
+            self.addCleanup(lambda e=extension, o=original: mimetypes.add_type(o, e) if o else mimetypes.types_map.pop(e, None))
+        expected = {'/': 'text/html; charset=utf-8', '/style.css': 'text/css',
+                    '/app.js': 'text/javascript', '/favicon.svg': 'image/svg+xml'}
+        for path, kind in expected.items():
+            with self.subTest(path=path):
+                self.assertEqual(self.request(path)[1]['Content-Type'], kind)
 
     def test_missing_assets_stay_404_and_api_responses_remain_uncacheable(self):
         self.assertEqual(self.request('/missing.svg')[0], 404)
