@@ -17,6 +17,27 @@ function catalogContext(){
   return {c,$,calls,initial,setResult:result=>current=result,next:version=>({...initial,tables:[{id:'A',scanned_at:version,archived:false}]})};
 }
 
+test('asset diagnostics only send known filenames without gateway paths, referrer or agent',()=>{
+  let onLoad;const requests=[];
+  const node=url=>({getAttribute:()=>url,sheet:null,complete:true,naturalWidth:0});
+  const page='/hima-apps/'+'b'.repeat(48)+'/quicklook/';
+  const document={querySelectorAll:()=>[node(page+'style.css?v=private-key'),node('style.css#user'),node('private.css')],
+    images:[node('https://example.test'+page+'favicon.svg?token=secret'),node('data:private-image')]};
+  const c=vm.createContext({$:nodes(),document,window:{frameElement:{},addEventListener:(name,handler)=>{onLoad=handler;}},
+    location:{pathname:page},navigator:{userAgent:'private-agent'},
+    fetch:async(url,options)=>requests.push([url,options])});
+  vm.runInContext(snippet('function apiUrl(', 'async function api(')+
+    snippet("window.addEventListener('load',", "window.addEventListener('DOMContentLoaded',"),c);
+  onLoad();
+  assert.equal(requests.length,1);
+  const [url,options]=requests[0];
+  assert.equal(url,'api/client-diagnostics');
+  assert.equal(options.referrerPolicy,'no-referrer');
+  assert.deepEqual(JSON.parse(options.body),{stylesheets:['style.css','other'],images:['favicon.svg','other'],embedded:true});
+  document.images=[];document.querySelectorAll=()=>[{sheet:{cssRules:[{}]}}];
+  onLoad();assert.equal(requests.length,1);
+});
+
 test('idle catalog checks run every five minutes with an initial load',async()=>{
   const $=nodes(),intervals=[],frame={hidden:false};let ready,refreshes=0,onFrame,onVisibility;
   const document={hidden:false,addEventListener:(name,callback)=>{assert.equal(name,'visibilitychange');onVisibility=callback;}};

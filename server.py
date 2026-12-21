@@ -498,6 +498,52 @@ def is_local_host(host):
     return bool(match and (match[1] is None or 1 <= int(match[1]) <= 65535))
 
 
+# Diagnostics are logged to a shared location. Never trust arbitrary URLs or
+# request bodies, including reports from older clients with a session in "page".
+DIAGNOSTIC_STYLES = {'style.css', 'studio.css', 'ux.css', 'motion.css', 'import.css'}
+DIAGNOSTIC_IMAGES = {'favicon.svg'}
+DIAGNOSTIC_ASSETS = DIAGNOSTIC_STYLES | DIAGNOSTIC_IMAGES | {
+    'index.html', 'app.js', 'feedback.js', 'sidebar.js', 'import.js', 'chart-logic.js',
+    'chart-state.js', 'chart-inputs.js', 'studio.js', 'vendor/echarts.min.js', 'vendor/NOTICE.md',
+}
+DIAGNOSTIC_ROUTES = {'/', '/healthz', '/vendor/', '/vendor'} | {'/' + name for name in DIAGNOSTIC_ASSETS} | {
+    '/api/catalog', '/api/table', '/api/workbooks', '/api/workbook', '/api/sheet', '/api/search',
+    '/api/raw', '/api/import', '/api/client-diagnostics', '/api/sync', '/api/recognition',
+}
+
+
+def diagnostic_route(target):
+    path = re.split(r'[?#]', target, 1)[0]
+    if PUBLIC_PREFIX != '/':
+        if path == PUBLIC_PREFIX.rstrip('/'):
+            return '/'
+        if path.startswith(PUBLIC_PREFIX):
+            path = '/' + path[len(PUBLIC_PREFIX):]
+    return path if path in DIAGNOSTIC_ROUTES else '/[other]'
+
+
+def diagnostic_host(value):
+    # Keep host/port mismatch diagnostics without logging URLs, userinfo or parameters.
+    return value if re.fullmatch(r'(?:https?://)?[a-zA-Z0-9._:\[\]-]{1,255}', value or '') else '[invalid]'
+
+
+def client_diagnostics(payload):
+    result = {}
+    for field, allowed in (('stylesheets', DIAGNOSTIC_STYLES), ('images', DIAGNOSTIC_IMAGES)):
+        names = []
+        values = payload.get(field)
+        if isinstance(values, list):
+            for value in values:
+                if not isinstance(value, str):
+                    continue
+                name = re.split(r'[?#]', value, 1)[0].rsplit('/', 1)[-1]
+                names.append(name if name in allowed else 'other')
+        result[field] = list(dict.fromkeys(names))
+    if isinstance(payload.get('embedded'), bool):
+        result['embedded'] = payload['embedded']
+    return result
+
+
 class Handler(SimpleHTTPRequestHandler):
     # Windows registry associations feed mimetypes and may mislabel CSS or SVG,
     # which browsers then refuse to apply. Page assets use fixed types.
@@ -511,6 +557,11 @@ class Handler(SimpleHTTPRequestHandler):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT / 'web'), **kwargs)
+
+    def log_request(self, code='-', size='-'):
+        # The standard handler logs the full request line, including search terms.
+        method = self.command if self.command in ('GET', 'POST', 'HEAD') else 'other'
+        self.log_message('"%s %s" %s %s', method, diagnostic_route(getattr(self, 'path', '')), code, size)
 
     def diagnose(self, message, *args):
         # Searchable "[diag]" lines in stderr.log explain static and access failures.
@@ -527,9 +578,9 @@ class Handler(SimpleHTTPRequestHandler):
             return False
         hosts = self.headers.get_all('Host', [])
         public_host = urlsplit(PUBLIC_ORIGIN).netloc.casefold() if PUBLIC_ORIGIN else None
-        self.original_path = self.path
         if len(hosts) != 1 or not (is_local_host(hosts[0]) or hosts[0].casefold() == public_host):
-            self.diagnose('rejected host %r for %s; allowed loopback or %r', hosts, self.path, public_host)
+            self.diagnose('rejected host %r for %s; allowed loopback or %r',
+                          [diagnostic_host(h) for h in hosts[:2]], diagnostic_route(self.path), public_host)
             self.close_connection = True
             self.send_json({'error': '访问地址不匹配'}, 403)
             return False
@@ -583,14 +634,14 @@ class Handler(SimpleHTTPRequestHandler):
                 return None
             path = path / 'index.html'
         if not path.is_file():
-            self.diagnose('static missing %s -> %s', getattr(self, 'original_path', self.path), path)
+            self.diagnose('static missing %s', diagnostic_route(self.path))
             return super().send_head()
         try:
             body = path.read_bytes()
             if path.suffix.lower() == '.html':
                 body = self.versioned_html(path, body)
         except OSError as exc:
-            self.diagnose('static unreadable %s: %s', path, exc)
+            self.diagnose('static unreadable %s: %s', diagnostic_route(self.path), type(exc).__name__)
             self.send_error(404, 'File not found')
             return None
         # Content validators stay correct after Git pulls even when timestamps match.
@@ -602,10 +653,14 @@ class Handler(SimpleHTTPRequestHandler):
         content_type = self.guess_type(str(path))
         if content_type == 'text/html':
             content_type += '; charset=utf-8'
-        self.diagnose('static %s -> %s %d %s %d bytes host=%s dest=%s', getattr(self, 'original_path', self.path),
-                      os.path.relpath(path, ROOT / 'web'),
+        dest = self.headers.get('Sec-Fetch-Dest')
+        if dest not in ('document', 'iframe', 'script', 'style', 'image', 'font', 'empty'):
+            dest = '-'
+        asset = path.relative_to(ROOT / 'web').as_posix()
+        self.diagnose('static %s -> %s %d %s %d bytes host=%s dest=%s', diagnostic_route(self.path),
+                      asset if asset in DIAGNOSTIC_ASSETS else '[other]',
                       304 if unchanged else 200, content_type, len(body),
-                      self.headers.get('Host'), self.headers.get('Sec-Fetch-Dest', '-'))
+                      diagnostic_host(self.headers.get('Host')), dest)
         self.send_response(304 if unchanged else 200)
         self.send_header('Cache-Control', 'no-cache')
         self.send_header('ETag', etag)
@@ -652,7 +707,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({'error': f'缺少必要参数：{exc.args[0]}'}, 400)
         if isinstance(exc, ValueError) and not isinstance(exc, (json.JSONDecodeError, UnicodeError)):
             return self.send_json({'error': str(exc)}, 400)
-        self.log_error('%s failed (%s): %s', path, type(exc).__name__, exc)
+        self.log_error('%s failed (%s)', diagnostic_route(path), type(exc).__name__)
         return self.send_json({'error': '数据服务处理失败，请稍后重试'}, 500)
 
     def do_GET(self):
@@ -714,7 +769,7 @@ class Handler(SimpleHTTPRequestHandler):
         finally:
             elapsed = time.monotonic() - started
             if elapsed >= 2:
-                self.log_message('%s finished in %.2fs', parts.path, elapsed)
+                self.log_message('%s finished in %.2fs', diagnostic_route(parts.path), elapsed)
 
     def do_POST(self):
         # Do not derive an allowed origin from an arbitrary proxy Host.
@@ -722,7 +777,8 @@ class Handler(SimpleHTTPRequestHandler):
         host = self.headers.get('Host', '')
         local_origin = 'http://' + host if is_local_host(host) else None
         if origin and origin not in (local_origin, PUBLIC_ORIGIN):
-            self.diagnose('rejected origin %r host %r for %s; allowed %r', origin, host, self.path, PUBLIC_ORIGIN)
+            self.diagnose('rejected origin %r host %r for %s; allowed %r', diagnostic_host(origin),
+                          diagnostic_host(host), diagnostic_route(self.path), PUBLIC_ORIGIN)
             return self.send_json({'error': '来源不匹配'}, 403)
         if urlparse(self.path).path == '/api/import':
             slots = IMPORT_SLOTS
@@ -765,7 +821,7 @@ class Handler(SimpleHTTPRequestHandler):
             if not isinstance(payload, dict):
                 raise ValueError('请求内容必须是 JSON 对象')
             if self.path == '/api/client-diagnostics':
-                self.diagnose('client %s', json.dumps(payload, ensure_ascii=False)[:2000])
+                self.diagnose('client %s', json.dumps(client_diagnostics(payload)))
                 return self.send_json({'logged': True})
             if self.path == '/api/sync':
                 request_sync()
@@ -782,8 +838,9 @@ class Handler(SimpleHTTPRequestHandler):
 def startup_diagnostics():
     """Describe settings that differ between machines, for stderr.log."""
     web = ROOT / 'web'
-    lines = [f'[diag] python {sys.version.split()[0]} at {sys.executable}',
-             f'[diag] web {web} prefix {PUBLIC_PREFIX} origin {PUBLIC_ORIGIN or "-"} data {DATA_DIR}']
+    lines = [f'[diag] python {sys.version.split()[0]} venv={sys.prefix != sys.base_prefix}',
+             f'[diag] web={web.is_dir()} data={DATA_DIR.is_dir()} '
+             f'prefixed={PUBLIC_PREFIX != "/"} origin={PUBLIC_ORIGIN or "-"}']
     missing = [name for name in ('index.html', 'style.css', 'app.js', 'favicon.svg', 'vendor/echarts.min.js')
                if not (web / name).is_file()]
     if missing:

@@ -485,10 +485,22 @@ $('#startCompare').onclick=()=>{
 $('#nav').onclick=e=>{const b=e.target.closest('[data-page]');if(b)go(b.dataset.page);};$('#syncButton').onclick=async()=>{try{$('#syncButton').disabled=true;await api('sync',{});toast('正在更新已导入数据');trackRequestedSync();}catch(e){$('#syncButton').disabled=false;toast(e.message);}};$('#search').oninput=e=>{clearTimeout(searchTimer);state.query=e.target.value.trim();searchTimer=setTimeout(()=>{if(state.query)go('search',{background:true});else go(state.lastNonSearchPage||'home',{background:true});},450);};document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)){e.preventDefault();$('#search').focus();}});
 // Stylesheets or images refused by the browser are reported to the service log.
 window.addEventListener('load',()=>{
-  const stylesheets=[...document.querySelectorAll('link[rel="stylesheet"]')].filter(link=>{try{return !link.sheet||!link.sheet.cssRules.length;}catch{return false;}}).map(link=>link.getAttribute('href'));
-  const images=[...document.images].filter(image=>image.complete&&!image.naturalWidth).map(image=>image.getAttribute('src'));
-  if(!stylesheets.length&&!images.length)return;
-  fetch(apiUrl('client-diagnostics'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({stylesheets,images,page:location.pathname,embedded:!!window.frameElement,agent:navigator.userAgent})}).catch(()=>{});
+  // Gateway paths contain a session key. Only send names of bundled assets.
+  const reportNames=(nodes,attr,allowed)=>[...new Set(nodes.map(node=>{
+    const name=(node.getAttribute(attr)||'').split(/[?#]/,1)[0].split('/').pop();
+    return allowed.includes(name)?name:'other';
+  }))];
+  const brokenStyles=[...document.querySelectorAll('link[rel="stylesheet"]')].filter(link=>{
+    try{return !link.sheet||!link.sheet.cssRules.length;}catch{return false;}
+  });
+  const brokenImages=[...document.images].filter(image=>image.complete&&!image.naturalWidth);
+  if(!brokenStyles.length&&!brokenImages.length)return;
+  const stylesheets=reportNames(brokenStyles,'href',['style.css','studio.css','ux.css','motion.css','import.css']);
+  const images=reportNames(brokenImages,'src',['favicon.svg']);
+  fetch(apiUrl('client-diagnostics'),{
+    method:'POST',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({stylesheets,images,embedded:!!window.frameElement})
+  }).catch(()=>{});
 });
 window.addEventListener('DOMContentLoaded',async()=>{
   async function loadCatalog(){

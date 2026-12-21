@@ -158,22 +158,55 @@ class StaticCacheTests(unittest.TestCase):
         messages = []
         with patch.object(QuietHandler, 'log_message', lambda _self, fmt, *args: messages.append(fmt % args)):
             self.request('/style.css', {'Sec-Fetch-Dest': 'style'})
-            self.request('/missing.svg')
+            self.request('/studio.css')
             self.request('/', {'Host': 'planhub.invalid'})
             self.request('/api/sync', {'Origin': 'http://evil.invalid', 'Content-Type': 'application/json'}, 'POST')
             self.post_json('/api/client-diagnostics', {'stylesheets': ['style.css?v=1'], 'images': []})
         log = '\n'.join(messages)
         self.assertRegex(log, r'\[diag\] static /style.css -> style.css 200 text/css 16 bytes host=127.0.0.1:\d+ dest=style')
-        self.assertIn('[diag] static missing /missing.svg', log)
+        self.assertIn('[diag] static missing /studio.css', log)
         self.assertIn("[diag] rejected host ['planhub.invalid']", log)
         self.assertIn("[diag] rejected origin 'http://evil.invalid'", log)
-        self.assertIn('[diag] client {"stylesheets": ["style.css?v=1"], "images": []}', log)
+        self.assertIn('[diag] client {"stylesheets": ["style.css"], "images": []}', log)
         original = mimetypes.types_map.get('.css')
         mimetypes.add_type('text/plain', '.css')
         self.addCleanup(mimetypes.add_type, original, '.css')
         lines = server.startup_diagnostics()
         self.assertIn("[diag] system file type for .css is 'text/plain'; serving text/css", lines)
         self.assertIn('[diag] missing web files: vendor/echarts.min.js', lines)
+        for private_path in (self.web, server.DATA_DIR, server.sys.executable):
+            self.assertNotIn(str(private_path), '\n'.join(lines))
+
+    def test_diagnostics_and_access_logs_exclude_gateway_credentials_and_search_text(self):
+        messages = []
+        session = '/hima-apps/' + 'a' * 48 + '/quicklook/'
+        with patch.object(QuietHandler, 'log_message', lambda _self, fmt, *args: messages.append(fmt % args)):
+            self.assertEqual(self.request('/style.css?v=private-version', {
+                'Referer': 'https://host.example' + session,
+                'Sec-Fetch-Dest': 'private-dest',
+            })[0], 200)
+            self.assertEqual(self.request(session + 'missing.svg?token=private-key')[0], 404)
+            self.assertEqual(self.request('/api/table?q=private-search')[0], 400)
+            self.assertEqual(self.request('/?user=private-host', {'Host': 'host.example/private-host'})[0], 403)
+            self.assertEqual(self.request('/api/sync?user=private-origin', {
+                'Origin': 'https://host.example/private-origin', 'Content-Type': 'application/json'
+            }, 'POST')[0], 403)
+            self.assertEqual(self.post_json('/api/client-diagnostics', {
+                'page': session, 'agent': 'private-agent', 'extra': {'token': 'private-token'},
+                'stylesheets': [session + 'style.css?v=private-v', 'style.css#private-fragment', 'private-style.css'],
+                'images': ['https://host.example/private/favicon.svg?entry=private-logo', {'src': 'private-field'}],
+                'embedded': True,
+            }), 200)
+            self.assertEqual(self.post_json('/api/client-diagnostics', {
+                'stylesheets': 'private-string', 'images': None, 'embedded': 'private-bool',
+            }), 200)
+        log = '\n'.join(messages)
+        for value in ('private', 'hima-apps', 'a' * 48, str(self.web)):
+            self.assertNotIn(value, log)
+        self.assertIn('"GET /api/table" 400', log)
+        self.assertIn('[diag] static missing /[other]', log)
+        self.assertIn('[diag] client {"stylesheets": ["style.css", "other"], "images": ["favicon.svg"], "embedded": true}', log)
+        self.assertIn('[diag] client {"stylesheets": [], "images": []}', log)
 
     def test_missing_assets_stay_404_and_api_responses_remain_uncacheable(self):
         self.assertEqual(self.request('/missing.svg')[0], 404)
