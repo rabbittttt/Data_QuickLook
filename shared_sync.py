@@ -2,7 +2,7 @@
 
 import time
 
-from order_source import SourceError, is_order_file, missing_names, mode, resolve_files
+from order_source import OrderReport, SourceError, is_order_file, missing_names, mode, resolve_files
 from warehouse import file_signature, scan_source_files
 
 
@@ -30,7 +30,8 @@ def select_orders(roots, cache):
             if not is_order_file(path.name):
                 continue
             logical = directory / path.name
-            if not (path.resolve().is_relative_to(root) or path.resolve().is_relative_to(cache)):
+            if not isinstance(path, OrderReport) and not (
+                    path.resolve().is_relative_to(root) or path.resolve().is_relative_to(cache)):
                 raise SourceError(f'{path.name} 超出来源目录')
             orders[logical] = path
     return orders, errors

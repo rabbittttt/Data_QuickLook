@@ -16,6 +16,8 @@ import pandas as pd
 
 from excel_parser import (ParsedTable, discover_tables, infer_series_type, scan_excel_files,
                           recognition_rules_snapshot, PARSER_VERSION)
+from order_projection import PROJECTION_VERSION, ReportTable, project
+from order_source import OrderReport
 from workspace_relocation import relocate_shared_sources
 
 
@@ -31,7 +33,9 @@ class DatasetNotFound(LookupError):
     """The requested imported dataset is no longer available."""
 
 
-def file_signature(path: Path, read_from: Path | None = None) -> str:
+def file_signature(path: Path, read_from: Path | OrderReport | None = None) -> str:
+    if isinstance(read_from, OrderReport):
+        return f"op2:{PROJECTION_VERSION}:{PARSER_VERSION}:{read_from.revision}"
     stat = (read_from or path).stat()
     revision = f":{read_from.parent.name}" if read_from and read_from != path else ""
     return f"{stat.st_mtime_ns}:{stat.st_size}:{PARSER_VERSION}{revision}"
@@ -127,6 +131,9 @@ class Warehouse:
 
     @staticmethod
     def _identity(table: ParsedTable) -> tuple[str, str]:
+        if isinstance(table, ReportTable):
+            digest = hashlib.sha256(table.business_key.encode("utf-8")).hexdigest()[:16]
+            return digest, f"report_{digest}"
         raw = f"{table.file_path}|{table.sheet_name}|{table.range_ref.split(':')[0]}"
         digest = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
         return digest, f"data_{digest}"
@@ -184,20 +191,26 @@ class Warehouse:
                     previous = connection.execute('SELECT signature FROM file_versions WHERE path=?', (str(file_path),)).fetchone()
                 if not force and previous and previous[0] == signature:
                     continue
-                snapshot = recognition_rules_snapshot()
-                rules = json.loads(snapshot) if snapshot is not None else {}
                 notices = []
-                tables = discover_tables(file_path, rules=rules, notices=notices, read_from=physical)
+                report = isinstance(physical, OrderReport)
+                if report:
+                    tables = project(file_path, physical)
+                else:
+                    snapshot = recognition_rules_snapshot()
+                    rules = json.loads(snapshot) if snapshot is not None else {}
+                    tables = discover_tables(file_path, rules=rules, notices=notices, read_from=physical)
                 if not tables:
                     raise ValueError('未发现可识别表格，保留上次导入数据')
                 with commit:
                     if signature != file_signature(file_path, read_path(file_path) if read_path else file_path):
                         raise ValueError('文件正在保存，下次刷新重试')
-                    if snapshot != recognition_rules_snapshot():
+                    if not report and snapshot != recognition_rules_snapshot():
                         if self.file_versions().get(str(file_path)) == signature:
                             continue
                         raise ValueError('解析期间识别规则已更新，下次刷新重试')
-                    self._replace_file(file_path, tables, signature)
+                    # A head can change while rows are staged in the local warehouse.
+                    self._replace_file(file_path, tables, signature,
+                                       before_commit=physical.check_current if report else None)
                 errors.extend(f"{file_path.name}: {notice}" for notice in notices)
             except Exception as exc:  # one damaged workbook must not stop the scan
                 errors.append(f"{file_path.name}: {exc}")
@@ -207,9 +220,14 @@ class Warehouse:
     def _replace_file(self, file_path, tables, signature, *, before_commit=None):
         with self.connect() as connection:
             connection.execute('BEGIN IMMEDIATE')
+            # Never reassign a saved Excel region to an unrelated logical table.
+            # Keep the other namespace readable for existing favorites and rules.
+            report = isinstance(tables[0], ReportTable)
+            criteria = "file_path=? AND (sql_table GLOB 'report_*')=?"
+            params = (str(file_path), int(report))
             previous = connection.execute(
-                'SELECT id, sql_table, sheet_name, range_ref FROM datasets WHERE file_path=?',
-                (str(file_path),)).fetchall()
+                'SELECT id, sql_table, sheet_name, range_ref FROM datasets WHERE ' + criteria,
+                params).fetchall()
             identities = {(row['sheet_name'], row['range_ref'].split(':')[0]): (row['id'], row['sql_table'])
                           for row in previous}
             if len(identities) != len(previous):
@@ -217,12 +235,14 @@ class Warehouse:
             old_tables = [row['sql_table'] for row in previous]
             for sql_table in old_tables:
                 connection.execute(f'DROP TABLE IF EXISTS "{sql_table}"')
-            connection.execute("DELETE FROM datasets WHERE file_path=?", (str(file_path),))
+            connection.execute("DELETE FROM datasets WHERE " + criteria, params)
             # Keep successive imports distinct even when a file is saved twice in one second.
             now = datetime.now().isoformat(timespec="microseconds")
             for table in tables:
-                dataset_id, sql_table = identities.get(
-                    (table.sheet_name, table.range_ref.split(':')[0]), self._identity(table))
+                dataset_id, sql_table = self._identity(table)
+                if not report:
+                    dataset_id, sql_table = identities.get(
+                        (table.sheet_name, table.range_ref.split(':')[0]), (dataset_id, sql_table))
                 frame = table.dataframe.copy()
                 frame.columns = [str(column) for column in frame.columns]
                 frame.insert(0, "_source_row", range(table.header_row + 1, table.header_row + 1 + len(frame)))
@@ -236,7 +256,7 @@ class Warehouse:
                     return value.item() if hasattr(value, 'item') else value
                 connection.executemany(
                     f'INSERT INTO "{sql_table}" VALUES ({", ".join("?" for _ in frame.columns)})',
-                    [tuple(scalar(v) for v in row) for row in frame.itertuples(index=False, name=None)],
+                    (tuple(scalar(v) for v in row) for row in frame.itertuples(index=False, name=None)),
                 )
                 column_info = [
                     {
@@ -270,10 +290,40 @@ class Warehouse:
         with self.connect() as connection:
             return pd.read_sql_query(
                 """SELECT id, file_path, file_name, sheet_name, table_name, range_ref,
-                          row_count, column_count, columns_json, scanned_at
+                          row_count, column_count, columns_json, scanned_at,
+                          (sql_table GLOB 'report_*') AS is_report
                    FROM datasets ORDER BY file_name, sheet_name, table_name""",
                 connection,
             )
+
+    def report_sheet(self, path, sheet_name=None, start=1, column=1, *, page_columns=30, names_only=False):
+        """Page the same committed version used by search, tables and charts."""
+        with self.connect() as connection:
+            connection.execute('BEGIN')
+            tables = {r['sheet_name']: r for r in connection.execute(
+                "SELECT sheet_name,sql_table,row_count,column_count,columns_json FROM datasets "
+                "WHERE file_path=? AND sql_table GLOB 'report_*' ORDER BY rowid", (str(path),))}
+            if not tables:
+                raise ValueError('订单报表尚未完成同步')
+            if names_only:
+                return {'sheets': list(tables)}
+            missing = sheet_name if sheet_name and sheet_name not in tables else None
+            if missing:
+                start = column = 1
+            name = next(iter(tables)) if not sheet_name or missing else sheet_name
+            table = tables[name]
+            max_row, max_col = table['row_count'] + 1, table['column_count']
+            start = min(max(1, start), max_row)
+            column = min(max(1, column), max_col)
+            window = slice(column - 1, column - 1 + page_columns)
+            headers = [c['name'] for c in json.loads(table['columns_json'])]
+            rows = [headers[window]] if start == 1 else []
+            query = f'SELECT * FROM "{table["sql_table"]}" WHERE rowid >= ? ORDER BY rowid LIMIT ?'
+            rows.extend(list(row)[1:][window] for row in connection.execute(
+                query, (max(1, start - 1), 80 - len(rows))))
+        return dict(sheets=list(tables), sheet=name, rows=rows, merges=[], start=start, column=column,
+                    max_row=max_row, max_col=max_col, missing_sheet=missing,
+                    warning='原数据表已变更，请重新选择。' if missing else '')
 
     def load(self, dataset_id: str) -> pd.DataFrame:
         with self.connect() as connection:
@@ -360,5 +410,5 @@ class Warehouse:
                     result['found_count'] += 1
 
         for hit in hits:
-            del hit['table']['sql_table']
+            hit['table']['is_report'] = hit['table'].pop('sql_table').startswith('report_')
         return result

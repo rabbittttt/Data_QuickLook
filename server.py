@@ -28,7 +28,7 @@ from openpyxl.xml.constants import SHEET_MAIN_NS
 from warehouse import DatasetNotFound, Warehouse, file_signature
 from source_paths import source_directories, shared_data_root
 from runtime_paths import data_dir, planhub_data_root
-from order_source import database_path, mode
+from order_source import OrderReport, database_path, mode
 from shared_sync import SharedFileMonitor, is_shared_order
 
 
@@ -262,7 +262,9 @@ def catalog(records=None, *, sources=None, files=None):
         source = containing_source(path, sources)
         row['relative_path'] = source_file_label(path, source, sources) if source else str(path)
         row['source_folder'] = str(source) if source else None
-        row['archived'] = source is None or path not in files
+        # The two layouts share the logical filename, never their dataset IDs.
+        report = bool(row.pop('is_report', False))
+        row['archived'] = source is None or path not in files or report != isinstance(files.get(path), str)
         row['issues'] = []
         if any(f['name'].startswith('字段') for f in row['fields']):
             row['issues'].append('存在未命名字段，建议核对表头')
@@ -311,11 +313,21 @@ def workbook_stats(indexed_paths, sources, *, include_unindexed=True):
     if include_unindexed:
         paths.update(STORE.uploaded_files(), SHARED_FILES)
     files = {}
+    versions = None
     for path in paths:
         if containing_source(path, sources) is None:
             continue
         try:
-            info = workbook_path(path).stat()
+            physical = workbook_path(path)
+            if isinstance(physical, OrderReport):
+                # Until a complete revision commits, expose only the last successful one.
+                if versions is None:
+                    versions = STORE.file_versions()
+                version = versions.get(str(path), '')
+                if version.startswith('op2:'):
+                    files[path] = version
+                continue
+            info = physical.stat()
         except OSError:
             continue
         if S_ISREG(info.st_mode):
@@ -341,12 +353,15 @@ def workbook_list(*, sources=None, stats=None):
     for path, stat in sorted(stats.items(), key=lambda item: str(item[0])):
         source = containing_source(path, sources)
         files.append(dict(id=workbook_id(path), name=source_file_label(path, source, sources) if source else str(path), path=str(path), source_folder=str(source) if source else None,
-                          signature=f'{stat.st_mtime_ns}:{stat.st_size}'))
+                          signature=stat if isinstance(stat, str) else f'{stat.st_mtime_ns}:{stat.st_size}'))
     return files
 
 
 def workbook_info(path):
-    book = load_workbook(workbook_path(path), read_only=True, data_only=True)
+    physical = workbook_path(path)
+    if isinstance(physical, OrderReport):
+        return STORE.report_sheet(path, names_only=True)
+    book = load_workbook(physical, read_only=True, data_only=True)
     try:
         return {'sheets': [sheet.title for sheet in book.worksheets]}
     finally:
@@ -368,6 +383,8 @@ def save_recognition(table, range_ref, name):
 
     source = Path(table['file_path'])
     physical = workbook_path(source)
+    if isinstance(physical, OrderReport):
+        raise ValueError('订单业务表没有可修正的 Excel 区域')
     signature = file_signature(source, physical)
     snapshot = recognition_rules_snapshot()
     rules = json.loads(snapshot) if snapshot is not None else {}
@@ -447,6 +464,8 @@ def original_sheet(path, sheet_name=None, start=1, column=1, *, page_columns=30)
     """Read source cells independently of inferred tables. Never save the workbook."""
     path = Path(path)
     physical = workbook_path(path)
+    if isinstance(physical, OrderReport):
+        return STORE.report_sheet(path, sheet_name, start, column, page_columns=page_columns)
     book = load_workbook(physical, read_only=True, data_only=True, keep_links=False)
     try:
         sheets = [sheet.title for sheet in book.worksheets]

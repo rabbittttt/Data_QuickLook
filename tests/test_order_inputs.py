@@ -202,3 +202,120 @@ class OrderInputTests(unittest.TestCase):
             self.assertFalse(self.check(0))
             self.assertFalse(self.check(60))
         self.assert_sales(self.logical, 11)
+
+    def business_report(self):
+        self.source.executescript("""
+            CREATE VIEW op2_contract AS SELECT 2 AS major, 0 AS minor;
+            CREATE TABLE op2_head (file_name, report_id);
+            CREATE TABLE op2_report (file_name, report_id, kind, revision, saved_at,
+                                     data_as_of, series_count, period_count, fact_count);
+            CREATE VIEW op2_current AS SELECT r.* FROM op2_report r JOIN op2_head USING (report_id,file_name);
+            CREATE TABLE op2_series (report_id, series_id, subject_key, scope, name, phase, grain, sort_no);
+            CREATE TABLE op2_member (series_id, member_key, name);
+            CREATE TABLE op2_period (series_id, period_no, period_key, start_at, end_at, status);
+            CREATE TABLE op2_mix_item (series_id, item_no, role, dimension, label, basis);
+            CREATE TABLE op2_mix (series_id, period_no, item_no, quantity, share, stores, base_count);
+            INSERT INTO op2_series VALUES (1, 22, 'gen:测试 2026款', 'generation', '测试 2026款', 0, 'day', 0);
+            INSERT INTO op2_period VALUES (22, 1, '2026-12-01', '2026-12-01 00:00:00', '2026-12-02 00:00:00', 'observed');
+            INSERT INTO op2_period VALUES (22, 2, 'total', '2026-01-01 00:00:00', '2026-12-02 00:00:00', 'observed');
+            INSERT INTO op2_period VALUES (22, 3, 'last28', '2026-11-04 00:00:00', '2026-12-02 00:00:00', 'observed');
+            INSERT INTO op2_mix_item VALUES (22, 1, 'option', '版本', '新款', '有效订单');
+            INSERT INTO op2_mix VALUES (22,1,1,0,.282,NULL,10), (22,2,1,19,.95,2,20), (22,3,1,9,.9,2,10);
+        """)
+        with self.source as db:
+            db.execute('INSERT INTO op2_head VALUES (?,1)', (self.logical.name,))
+            db.execute("INSERT INTO op2_report VALUES (?,1,'small_mix',?,'2026-12-02 10:00:00.000',"
+                       "'2026-12-02 00:00:00',1,3,3)", (self.logical.name, 'a' * 32))
+
+    def report_table(self):
+        return next(t for t in server.catalog() if t['sheet_name'].endswith(' · 选配明细'))
+
+    def test_native_business_report_without_intermediate_excel(self):
+        self.business_report()
+        self.excel(self.logical, 88)
+        self.excel(self.archive, 6)
+        self.excel(self.other, 17)
+        before = self.db.read_bytes()
+        with patch('order_source._materialize', side_effect=AssertionError('unexpected legacy cache')):
+            self.assertFalse(self.check(0))
+            self.assertFalse(self.check(60))
+        self.assertEqual(before, self.db.read_bytes())
+        self.assertFalse((self.state / '.order-source').exists())
+        self.assertNotIn(server.workbook_id(self.archive), server.workbook_files())
+        self.assert_sales(self.other, 17)
+        table = self.report_table()
+        self.assertFalse(table['archived'])
+        self.assertEqual(table['row_count'], 1)
+        row = server.data(table['id'])['rows'][0]
+        self.assertEqual((row['数量'], row['占比'], row['贡献门店数']), (0, .282, None))
+        self.assertEqual((row['项目'], row['类型']), ('新款', '选项'))
+        self.assertTrue(server.search_catalog('测试 选配明细')['hits'])
+        with patch('server.load_workbook', side_effect=AssertionError('unexpected Excel access')):
+            sheets = server.workbook_info(self.logical)['sheets']
+            self.assertIn(table['sheet_name'] + ' · 近28天', sheets)
+            self.assertIn(table['sheet_name'] + ' · 总计', sheets)
+            page = server.original_sheet(self.logical, table['sheet_name'], start=2, column=2, page_columns=1)
+            self.assertEqual(page['rows'], [['2026-12-01']])
+            with self.assertRaisesRegex(ValueError, 'Excel'):
+                server.save_recognition(table, 'A1:B2', '测试')
+        with patch('order_projection.iter_series', side_effect=AssertionError('unexpected reread')):
+            self.assertFalse(self.check(300))
+
+    def test_native_failure_and_revision_change_keep_last_complete_report(self):
+        self.business_report()
+        self.excel(self.logical, 88)
+        self.check(0)
+        self.assertFalse(self.check(60))
+        old = self.report_table()
+        with self.source as db:
+            db.execute('UPDATE op2_report SET revision=?,fact_count=4', ('b' * 32,))
+            db.execute('UPDATE op2_mix SET quantity=12 WHERE period_no=1')
+        self.check(300)
+        self.assertIn('不完整', ''.join(self.check(360)))
+        self.assertEqual(old, self.report_table())
+        self.assertEqual(server.data(old['id'])['rows'][0]['数量'], 0)
+        with self.source as db:
+            db.execute('UPDATE op2_report SET revision=?,fact_count=3', ('c' * 32,))
+        self.check(600)
+        with self.source as db:
+            db.execute('UPDATE op2_report SET revision=?', ('d' * 32,))
+            db.execute("UPDATE op2_series SET name='更名'")
+        self.check(660)
+        self.assertEqual(old, self.report_table())
+        self.assertFalse(self.check(720))
+        self.assertEqual(self.report_table()['id'], old['id'])
+        self.assertEqual(server.data(old['id'])['rows'][0]['数量'], 12)
+        with self.source as db:
+            db.execute('UPDATE op2_report SET revision=?', ('e' * 32,))
+            db.execute('UPDATE op2_mix SET quantity=333 WHERE period_no=1')
+        self.check(900)
+        def change_head(*args, **kwargs):
+            with self.source as db:
+                db.execute('UPDATE op2_report SET revision=?', ('f' * 32,))
+            return self.store.__class__._replace_file(self.store, *args, **kwargs)
+        with patch.object(self.store, '_replace_file', side_effect=change_head):
+            self.assertIn('版本已变化', ''.join(self.check(960)))
+        self.assertEqual(server.data(old['id'])['rows'][0]['数量'], 12)
+
+    def test_native_strict_mode_and_excel_layouts_remain_separate(self):
+        self.excel(self.logical, 19)
+        self.check(0)
+        self.check(60)
+        old = self.table(self.logical)
+        server.save_recognition(old, 'A1:C3', '已有识别规则')
+        rules = excel_parser.OVERRIDES.read_bytes()
+        self.business_report()
+        os.environ['ORDER_SOURCE_MODE'] = 'sqlite'
+        self.assertIn(self.other.name, ''.join(self.check(300)))
+        self.check(360)
+        self.assertTrue(self.table(self.logical)['archived'])
+        self.assertEqual(server.data(old['id'])['rows'][0]['销量'], 19)
+        self.assertFalse(self.report_table()['archived'])
+        os.environ['ORDER_SOURCE_MODE'] = 'excel'
+        with patch('order_source.open_source', side_effect=AssertionError('unexpected DB access')):
+            self.assertFalse(self.check(600))
+            self.assertFalse(self.check(660))
+        self.assertEqual(self.table(self.logical)['id'], old['id'])
+        self.assertEqual(self.table(self.logical)['table_name'], '已有识别规则')
+        self.assertTrue(self.report_table()['archived'])
+        self.assertEqual(excel_parser.OVERRIDES.read_bytes(), rules)

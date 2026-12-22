@@ -1,11 +1,11 @@
 """Read order-preprocess workbooks without changing the shared input directory.
 
 The five applications ship independently. This module has no sibling-project
-dependencies. The cell table (not the lossy block subset) is authoritative.
+dependencies. New business reports are virtual inputs. Legacy workbooks use the cell table.
 """
 from __future__ import annotations
 
-from contextlib import closing
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -13,8 +13,9 @@ import math
 import os
 from pathlib import Path
 import re
-import sqlite3
 import tempfile
+
+from order_reports import catalog, open_source
 
 APP_ID = "quicklook"
 ORDER_FILES = tuple(f"鸿蒙智行{name}.xlsx" for name in (
@@ -24,6 +25,24 @@ ORDER_FILES = tuple(f"鸿蒙智行{name}.xlsx" for name in (
 _NAMES = {name.casefold(): name for name in ORDER_FILES}
 _NAMES["鸿蒙智行首销订单节奏.xlsx"] = ORDER_FILES[5]
 _NAMES.update({key.removeprefix("鸿蒙智行"): value for key, value in _NAMES.items()})
+
+
+@dataclass(frozen=True)
+class OrderReport:
+    """A logical workbook reference, never a filename to open with openpyxl."""
+    database: Path
+    name: str
+    revision: str
+
+    def current(self, conn):
+        record = (catalog(conn) or {}).get(self.name)
+        if not record or record["revision"] != self.revision:
+            raise SourceError(f"{self.name} 发布版本已变化，等待下一次检查")
+        return record
+
+    def check_current(self):
+        with open_source(self.database) as conn:
+            self.current(conn)
 
 
 class SourceError(RuntimeError):
@@ -55,7 +74,8 @@ def is_order_file(name):
 
 def missing_names(paths, required=ORDER_FILES):
     """Archives never satisfy a request for a current workbook."""
-    found = {_NAMES.get(Path(path).name.casefold()) for path in paths}
+    names = (p.name if isinstance(p, OrderReport) else Path(p).name for p in paths)
+    found = {_NAMES.get(name.casefold()) for name in names}
     return [key for key in required if key not in found]
 
 
@@ -191,16 +211,23 @@ def resolve_files(directory, *, required=(), cache_dir=None, only=None):
                     base = db.parent.parent if db.parent.name == "order-preprocess" else db.parent
                     data = os.getenv("PLANHUB_APP_DATA_DIR") or base / APP_ID
                     cache_dir = Path(data) / ".order-source"
-                with closing(sqlite3.connect(db.as_uri()+"?mode=ro", uri=True, timeout=1)) as conn:
-                    conn.execute("PRAGMA query_only=ON")
-                    conn.execute("BEGIN")
-                    records = _latest(conn, families)
+                with open_source(db) as conn:
+                    heads = catalog(conn)
+                    if heads is None:
+                        records = _latest(conn, families)
+                        for key, record in records.items():
+                            files[key] = _materialize(conn, db, record, Path(cache_dir))
+                    else:
+                        records = {name: row for name, row in heads.items() if name in families}
+                        # A business report carries its full coverage in this version.
+                        # Never append old Excel archives for a published family.
+                        files = {k: v for k, v in files.items() if family(k) not in records}
+                        for name, row in records.items():
+                            files[name.casefold()] = OrderReport(db, name, row["revision"])
                     if selected == "sqlite":
                         missing = missing_names(records, required)
                         if missing:
                             raise SourceError("缺数据：" + "、".join(missing))
-                    for key, record in records.items():
-                        files[key] = _materialize(conn, db, record, Path(cache_dir))
         return sorted(files.values(), key=lambda p: p.name)
     except SourceError:
         raise
