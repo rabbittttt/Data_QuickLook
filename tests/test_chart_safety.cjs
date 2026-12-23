@@ -15,6 +15,19 @@ const context=vm.createContext({state,structuredClone,colors:['green','blue'],ch
   grid:rows=>JSON.stringify(rows),exportCSV:(rows,columns)=>{exported={rows,columns};},chart:(_el,option)=>{rendered=option;}});
 vm.runInContext(fs.readFileSync('web/chart-logic.js','utf8')+'\n'+numeric+aggregation+rendering+';this.aggregate=aggregateRows;this.draw=drawComparison;',context);
 
+// Aggregation is shared only within this computation and only for the same data.
+const makeAggregate=vm.runInContext('createChartAggregator',context);
+const compute=makeAggregate();
+const sourceRows={rows:[{name:'A',qty:3},{name:'B',qty:7},{name:'A',qty:1}]};
+const group={dimension:'name',metric:'qty',operation:'求和',vehicleField:'name',vehicleValue:'A'};
+const aValues=compute(sourceRows,group);
+assert.equal(aValues.get('A'),4);
+assert.equal(compute(sourceRows,{...group,uid:'editing',label:'new label'}),aValues);
+assert.equal(compute(sourceRows,{...group,vehicleValue:'B'}).get('B'),7);
+assert.equal(compute({rows:[{name:'A',qty:9}]},group).get('A'),9);
+assert.equal(compute(sourceRows,{...group,vehicleField:'__row_index__',vehicleValue:'3'}).get('A'),1);
+assert.notEqual(makeAggregate()(sourceRows,group),aValues);
+
 const totalData={columns:['门店','车型','销量','备注'],rows:[
   {门店:'上海',车型:'M8',销量:100,备注:'合计'},
   {门店:'上海',车型:'M9',销量:200,备注:'小计'},

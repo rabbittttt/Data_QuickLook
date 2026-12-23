@@ -75,13 +75,16 @@ function unifiedChartSpecs(draft,table,catalog){
   if(rowItems.length&&draft.operation==='总体比例')throw Error('总体比例仅适用于列指标，请移除行指标或切换统计方式。');
   const common={...draft,autoOperation:draft.autoOperation??!draft.operation,axisMode:draft.axisMode||'auto',dimension:catalog.dimension};
   const specs=[];
+  const splitField=draft.splitField!==undefined?draft.splitField:(!draft.wide?draft.vehicleField:'')||'';
+  const splitValues=Array.isArray(draft.splitValues)?draft.splitValues:!draft.wide?(draft.selectedValues||[]):[];
+  if(splitField&&items.some(item=>item.kind==='column')&&table.fields.some(field=>field.name===splitField)){
+    const available=new Set((catalog.availableRows||[]).map(({row})=>String(row[splitField]??'')));
+    if(splitValues.some(value=>!available.has(String(value))))throw Error('部分已选对比项在当前数据或筛选下不可用，请重新选择；系统未自动替换。');
+  }
   for(const item of items){
     let mapped;
     if(item.kind==='column'){
       if(draft.operation==='总体比例'&&specs.length)continue;
-      const splitField=draft.splitField!==undefined?draft.splitField:(!draft.wide?draft.vehicleField:'')||'';
-      const splitValues=Array.isArray(draft.splitValues)?draft.splitValues:!draft.wide?(draft.selectedValues||[]):[];
-      if(splitField&&table.fields.some(field=>field.name===splitField)&&splitValues.some(value=>!(catalog.availableRows||[]).some(({row})=>String(row[splitField]??'')===String(value))))throw Error('部分已选对比项在当前数据或筛选下不可用，请重新选择；系统未自动替换。');
       mapped={...common,wide:false,metric:item.field,metrics:[item.field],vehicleField:splitField,selectedValues:splitValues,seriesFields:[],periods:[],rangeError:''};
     }else{
       let axisMode=common.axisMode;
@@ -91,11 +94,12 @@ function unifiedChartSpecs(draft,table,catalog){
     }
     specs.push(...draftSeriesSpecs(mapped,table));
   }
-  for(const spec of specs){
-    if(spec.axisMode!=='time'||spec.wide)continue;
+  const timed=specs.filter(spec=>spec.axisMode==='time'&&!spec.wide);
+  if(timed.length){
+    const first=timed[0],selected=new Set(timed.map(s=>String(s.vehicleValue)));
+    const all=!first.vehicleField||selected.has('');
     for(const {row,index} of catalog.availableRows||[]){
-      if(spec.vehicleField&&spec.vehicleValue!==''&&seriesRowValue(row,spec,index)!==String(spec.vehicleValue))continue;
-      chartAxisKey(row[spec.dimension],spec);
+      if(all||selected.has(seriesRowValue(row,first,index)))chartAxisKey(row[first.dimension],first);
     }
   }
   // Running each metric through the shared converter keeps validation/operation

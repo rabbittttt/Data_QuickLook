@@ -47,6 +47,7 @@ test('idle catalog checks run every five minutes with an initial load',async()=>
   }
   const c=vm.createContext({$,document,MutationObserver,state:{basket:[],page:'home'},location:{hash:''},localStorage:{getItem:()=>null},window:{frameElement:frame,addEventListener:(_event,callback)=>{ready=callback;}},refreshCatalog:async()=>{refreshes++;return true;},persistBasket:()=>{},go:()=>{},pollBusy:false,setInterval:(callback,delay)=>intervals.push({callback,delay}),empty:()=>''});
   vm.runInContext(app.match(/^const AUTO_REFRESH_INTERVAL=.*$/m)[0]+'\n'+app.slice(app.indexOf("window.addEventListener('DOMContentLoaded',")),c);
+  vm.runInContext(snippet('function validSeries(', 'function saveView('),c);
   await ready();assert.equal(refreshes,1);assert.equal(intervals.length,1);assert.equal(intervals[0].delay,300000);
   await intervals[0].callback();assert.equal(refreshes,2);assert.equal(c.pollBusy,false);
   frame.hidden=true;await onFrame();await intervals[0].callback();assert.equal(refreshes,2);
@@ -73,6 +74,7 @@ test('a plain-text portal 502 can be retried without leaving the embedded page',
   $('meta[name="quicklook-base"]').content='/quicklook/';
   vm.runInContext(snippet('function apiUrl(', 'async function tableData('),c);
   vm.runInContext(app.match(/^const AUTO_REFRESH_INTERVAL=.*$/m)[0]+'\n'+app.slice(app.indexOf("window.addEventListener('DOMContentLoaded',")),c);
+  vm.runInContext(snippet('function validSeries(', 'function saveView('),c);
   await ready();
   assert.match($('#main').innerHTML,/数据速查后端暂不可用.*HTTP 502.*重新连接/);
   assert.doesNotMatch($('#main').innerHTML,/Unexpected token|Independent application/);
@@ -166,6 +168,27 @@ test('raw file changes refresh original data before import, then imported change
   setResult({...version,files:[{id:'source',signature:'v2'}],tables:[{id:'A',scanned_at:'v2',archived:false}]});
   assert.equal(await c.refreshCatalog(),true);assert.equal(c.state.cache.size,0);
 });
+test('same-version table requests coalesce, failures can be retried',async()=>{
+  let count=0;
+  const c=vm.createContext({state:{cache:new Map()},api:async()=>{if(++count===1)throw Error('offline');return {rows:[1]};}});
+  vm.runInContext(snippet('async function tableData(', 'function tableById('),c);
+  await assert.rejects(c.tableData('A'),/offline/);
+  const rows=await Promise.all(Array.from({length:12},()=>c.tableData('A')));
+  assert.equal(count,2);
+  assert.ok(rows.every(r=>r===rows[0]));
+  assert.equal(c.state.tableRequests.size,0);
+});
+test('bad local data cannot prevent startup or discard other valid favorites',()=>{
+  const c=vm.createContext({localStorage:{getItem:()=>null}});
+  vm.runInContext(snippet('function validSeries(', 'function saveView('),c);
+  for(const item of ['null','{}','not JSON','[null,42]']){
+    c.localStorage.getItem=()=>item;
+    assert.equal(c.storedList('shujian-basket',c.validSeries).length,0);
+    assert.equal(c.views().length,0);
+  }
+  c.localStorage.getItem=()=>JSON.stringify([{basket:[null]},{basket:[{id:'A'}]}]);
+  assert.deepEqual(plain(c.views()),[{basket:[{id:'A'}]}]);
+});
 test('late responses from an old catalog cannot poison the new cache',async()=>{
   let resolveOld,count=0;
   const c=vm.createContext({state:{cache:new Map(),catalogVersion:1},api:async()=>++count===1?new Promise(resolve=>resolveOld=resolve):{rows:[{value:'new'}]}});
@@ -221,7 +244,7 @@ test('navigation exposes active page and focuses changed routes, never backgroun
 });
 test('live search and clearing the query keep focus in the search input',async()=>{
   const $=nodes();let scheduled;
-  const c=vm.createContext({$,state:{page:'home',query:''},location:{},renderToken:0,searchTimer:null,render:async()=>{c.renderToken++;},clearTimeout:()=>{},setTimeout:callback=>{scheduled=callback;return 1;},toast:()=>{},esc:String,empty:()=>''});
+  const c=vm.createContext({$,state:{page:'home',query:''},location:{},history:{replaceState(value){this.state=value;}},renderToken:0,searchTimer:null,render:async()=>{c.renderToken++;},clearTimeout:()=>{},setTimeout:callback=>{scheduled=callback;return 1;},toast:()=>{},esc:String,empty:()=>''});
   vm.runInContext(snippet('function go(', 'function syncComparisonTableVisibility('),c);
   const start=app.indexOf("$('#search').oninput=");
   vm.runInContext(app.slice(start,app.indexOf(';document.addEventListener',start))+';',c);
@@ -251,6 +274,18 @@ test('search discloses omitted regions separately from limited cell scans',async
   await c.search(1);
   assert.match($('#main').innerHTML,/达到单元格检索上限.*已检索范围内没有匹配数据/);
   assert.doesNotMatch($('#main').innerHTML,/当前显示前/);
+});
+test('wide search shows late matches, longer terms and unformatted numbers',async()=>{
+  const $=nodes(),table={id:'x',table_name:'M8Max',relative_path:'M8.xlsx',sheet_name:'M8Max',fields:[]};
+  const row={...Object.fromEntries(Array.from({length:10},(_,i)=>['c'+i,'-'])),late:'M8Max',amount:12000};
+  const c=vm.createContext({$,state:{query:'M8 M8Max 12000'},renderToken:1,header:String,esc:String,fmt:v=>v.toLocaleString('en-US'),api:async()=>({hits:[{table,rows:[row]}]}),bindTableActions:()=>{}});
+  vm.runInContext(snippet('async function search(', "$('#startCompare').onclick"),c);
+  await c.search(1);
+  const html=$('#main').innerHTML;
+  assert.match(html,/late <b><mark class="search-hl">M8Max<\/mark>/);
+  assert.match(html,/amount <b><mark class="search-hl">12000<\/mark>/);
+  assert.match(html,/M8<\/mark>\.xlsx/);
+  assert.doesNotMatch(html,/c9 <b>/);
 });
 test('tab pages expose their name to screen readers and search keeps its visible heading',()=>{
   const c=vm.createContext({esc:String});vm.runInContext(snippet('function tabHeading(', 'function options('),c);

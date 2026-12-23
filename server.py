@@ -460,6 +460,13 @@ def sheet_layout(sheet):
     return max_row, max_col, merges
 
 
+def sheet_position(query, key):
+    try:
+        return max(1, int(query.get(key, ['1'])[0]))
+    except ValueError:
+        raise ValueError('行号和列号必须为正整数') from None
+
+
 def original_sheet(path, sheet_name=None, start=1, column=1, *, page_columns=30):
     """Read source cells independently of inferred tables. Never save the workbook."""
     path = Path(path)
@@ -532,7 +539,7 @@ DIAGNOSTIC_ROUTES = {'/', '/healthz', '/vendor/', '/vendor'} | {'/' + name for n
 
 
 def diagnostic_route(target):
-    path = re.split(r'[?#]', target, 1)[0]
+    path = re.split(r'[?#]', target, maxsplit=1)[0]
     if PUBLIC_PREFIX != '/':
         if path == PUBLIC_PREFIX.rstrip('/'):
             return '/'
@@ -555,7 +562,7 @@ def client_diagnostics(payload):
             for value in values:
                 if not isinstance(value, str):
                     continue
-                name = re.split(r'[?#]', value, 1)[0].rsplit('/', 1)[-1]
+                name = re.split(r'[?#]', value, maxsplit=1)[0].rsplit('/', 1)[-1]
                 names.append(name if name in allowed else 'other')
         result[field] = list(dict.fromkeys(names))
     if isinstance(payload.get('embedded'), bool):
@@ -644,6 +651,11 @@ class Handler(SimpleHTTPRequestHandler):
                       version_asset, body.decode('utf-8'))
         return html.encode('utf-8')
 
+    def end_headers(self):
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        super().end_headers()
+
     def send_head(self):
         path = Path(self.translate_path(self.path))
         if path.is_dir():
@@ -683,6 +695,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_response(304 if unchanged else 200)
         self.send_header('Cache-Control', 'no-cache')
         self.send_header('ETag', etag)
+        if content_type.startswith('text/html'):
+            # Keep portal embedding and the chart library's dynamic styles working.
+            self.send_header('Content-Security-Policy', "script-src 'self'; object-src 'none'; base-uri 'self'")
         if not unchanged:
             self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(body)))
@@ -759,7 +774,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if path is None:
                     raise ValueError('文件已移走，请重新选择数据文件')
                 return self.send_json(original_sheet(path, query.get('sheet', [None])[0],
-                                      int(query.get('start', ['1'])[0]), int(query.get('column', ['1'])[0])))
+                                      sheet_position(query, 'start'), sheet_position(query, 'column')))
             if parts.path == '/api/search':
                 text = query.get('q', [''])[0].strip()
                 if len(text) > SEARCH_QUERY_LIMIT:
@@ -774,7 +789,7 @@ class Handler(SimpleHTTPRequestHandler):
                 table = find_dataset(query['id'][0])
                 if table['archived']:
                     raise ValueError('原文件不可用，仍可查看已入库数据')
-                start = max(1, int(query.get('start', ['1'])[0]))
+                start = sheet_position(query, 'start')
                 page = original_sheet(table['file_path'], table['sheet_name'], start, page_columns=60)
                 if page['missing_sheet']:
                     raise ValueError('原工作表已变更，请同步后重新选择')

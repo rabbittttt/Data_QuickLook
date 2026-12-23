@@ -54,6 +54,21 @@ class PortalPrefixTests(unittest.TestCase):
         finally:
             connection.close()
 
+    def test_portal_headers_and_invalid_sheet_coordinates(self):
+        for path in ('/quicklook/', '/quicklook/style.css', '/quicklook/healthz'):
+            status, headers, _ = self.request(path)
+            self.assertEqual(status, 200)
+            self.assertEqual(headers['Referrer-Policy'], 'no-referrer')
+            self.assertEqual(headers['X-Content-Type-Options'], 'nosniff')
+            if path.endswith('/'):
+                self.assertIn("script-src 'self'", headers['Content-Security-Policy'])
+                self.assertNotIn('frame-ancestors', headers['Content-Security-Policy'])
+        with patch.object(server, 'workbook_files', return_value={'A': Path('sample.xlsx')}):
+            for key in ('start', 'column'):
+                status, _, body = self.request(f'/quicklook/api/sheet?id=A&{key}=1.5')
+                self.assertEqual(status, 400)
+                self.assertEqual(json.loads(body)['error'], '行号和列号必须为正整数')
+
     def test_prefixed_and_stripped_requests_share_versioned_assets(self):
         status, headers, _ = self.request('/quicklook?mode=test')
         self.assertEqual((status, headers['Location']), (307, 'quicklook/?mode=test'))

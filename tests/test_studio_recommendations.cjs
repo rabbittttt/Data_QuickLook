@@ -46,9 +46,9 @@ const types=()=>options.map(o=>o.series[0].type);
   const other={...ordered,vehicleValue:'B',label:'数量 B'};
   await run([ordered,other]);
   assert.deepEqual(types(),['line','bar','pie']);
-  assert.deepEqual(Array.from(options[1].yAxis.data),['A','B']);
-  assert.deepEqual(Array.from(options[1].series[0].data),[300,600],'ranking uses only the last selected period, not the sum over months');
-  assert.deepEqual(JSON.parse(JSON.stringify(options[2].series[0].data)),[{name:'A',value:300},{name:'B',value:600}]);
+  assert.deepEqual(Array.from(options[1].yAxis.data),['B','A']);
+  assert.deepEqual(Array.from(options[1].series[0].data),[600,300],'ranking uses only the last selected period, not the sum over months');
+  assert.deepEqual(JSON.parse(JSON.stringify(options[2].series[0].data)),[{name:'B',value:600},{name:'A',value:300}]);
   assert.match(elements.get('#studioRecommendations').innerHTML,/所选项数值构成/);
 
   const columnSeries={...ordered,wide:false,dimension:'分类',metric:'2026-03',vehicleField:'',vehicleValue:'',label:'列指标'};
@@ -60,6 +60,7 @@ const types=()=>options.map(o=>o.series[0].type);
   assert.deepEqual(types(),['line','bar'],'negative values never produce a composition pie');
   const missing={rows:data.rows.map(r=>r.统计类型==='数量'&&r.分类==='B'?{...r,'2026-03':null}:r)};
   await run([ordered,other],missing);
+  assert.deepEqual(Array.from(options[1].series[0].data),[300,null]);
   assert.deepEqual(types(),['line','bar'],'a missing contribution is not silently treated as zero');
 
   const overall={id:'fixture',dimension:'门店',metric:'成交',businessMetric:'转化率',operation:'总体比例',numerator:'成交',denominator:'线索',label:'总体转化率'};

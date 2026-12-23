@@ -32,7 +32,9 @@
         !file.size?'文件为空，请检查原文件':file.size>limit?'超过 256 MB，请拆分文件后导入':'';
       return {file,result:error?'error':'pending',message:error||'等待导入'};
     });
+    input.value='';
     renderJobs();progress.hidden=true;start.hidden=false;
+    start.textContent='开始导入';
     const pending=jobs.filter(job=>job.result==='pending').length;
     start.disabled=!pending;
     if(clear)clear.hidden=!jobs.length;
@@ -44,7 +46,7 @@
     if(!dialog.open)dialog.showModal();
     if(busy)return;
     input.disabled=false;
-    start.disabled=!jobs.some(job=>job.result==='pending');
+    start.disabled=!jobs.some(job=>job.result==='pending'||job.retryable);
     if(clear)clear.hidden=!jobs.length;
   });
 
@@ -64,7 +66,7 @@
   }
   clear?.addEventListener('click',()=>{
     if(busy)return;
-    jobs=[];input.value='';renderJobs();
+    jobs=[];input.value='';renderJobs();start.textContent='开始导入';
     progress.hidden=true;start.hidden=false;start.disabled=true;clear.hidden=true;
     status.textContent='选择文件后开始导入。';done.textContent='关闭';
   });
@@ -110,7 +112,15 @@
   }
 
   start.addEventListener('click',async()=>{
-    if(busy||!jobs.some(job=>job.result==='pending'))return;
+    if(busy)return;
+    for(const [i,job] of jobs.entries()){
+      if(job.retryable){
+        job.retryable=false;
+        updateJob(i,'pending','等待重试');
+      }
+    }
+    if(!jobs.some(job=>job.result==='pending'))return;
+    let savedNow=0;
     busy=true;input.disabled=true;start.disabled=true;if(clear)clear.hidden=true;progress.hidden=false;progress.max=jobs.length;progress.value=0;
     entry.textContent='导入中';done.textContent='后台继续';
     try{
@@ -123,6 +133,7 @@
           while(true){
             const result=await upload(jobs[index].file,index,replaceVersion);
             if(!result.overwrite_required){
+              savedNow++;
               updateJob(index,'saved',result.overwritten?'已覆盖原文件':`已保存：${result.name}`);
               break;
             }
@@ -135,7 +146,7 @@
             status.textContent=`正在覆盖 ${index+1} / ${jobs.length}…`;
             updateJob(index,'uploading','已确认，正在上传并覆盖…');
           }
-        }catch(error){updateJob(index,'error',error.message);}
+        }catch(error){jobs[index].retryable=true;updateJob(index,'error',error.message);}
         progress.value=index+1;
       }
       const saved=jobs.filter(job=>job.result==='saved').length;
@@ -143,7 +154,7 @@
       const failed=jobs.filter(job=>job.result==='error').length;
       const summary=`已保存 ${saved} 个文件${skipped?`，已跳过 ${skipped} 个`:''}${failed?`，${failed} 个导入失败，请查看逐项提示`:''}。`;
       status.textContent=summary;
-      if(saved){
+      if(savedNow){
         try{
           trackRequestedSync();
           status.textContent=summary+'已开始同步，页面会自动更新；正在编辑的图表会保留草稿。';
@@ -151,7 +162,10 @@
       }
       if(!dialog.open)toast(status.textContent);
     }finally{
-      busy=false;input.disabled=false;input.value='';start.hidden=true;done.textContent='完成';
+      busy=false;input.disabled=false;done.textContent='完成';
+      const retry=jobs.some(job=>job.retryable);
+      start.hidden=start.disabled=!retry;
+      start.textContent=retry?'重试失败文件':'开始导入';
       if(clear)clear.hidden=!jobs.length;
       entry.innerHTML='导入<span class="action-detail">文件</span>';
     }
