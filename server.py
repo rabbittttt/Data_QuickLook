@@ -25,11 +25,11 @@ import pandas as pd
 from openpyxl import load_workbook
 from openpyxl.utils.cell import coordinate_to_tuple, range_boundaries
 from openpyxl.xml.constants import SHEET_MAIN_NS
-from warehouse import DatasetNotFound, Warehouse, file_signature
+from warehouse import DatasetNotFound, Warehouse, file_signature, scan_source_files
 from source_paths import source_directories, shared_data_root
 from runtime_paths import data_dir, planhub_data_root
-from order_source import OrderReport, database_path, mode
-from shared_sync import SharedFileMonitor, is_shared_order
+from order_source import OrderReport, SourceError, database_path, mode
+from shared_sync import SharedFileMonitor, is_retired_campaign_workbook, is_shared_order, select_orders
 
 
 def public_prefix(value):
@@ -59,6 +59,8 @@ DATA_DIR = data_dir(ROOT)
 STORE = Warehouse(DATA_DIR / 'warehouse.db')
 LOCK = threading.RLock()
 SYNC_LOCK = threading.Lock()
+SHARED_WAKE = threading.Event()
+SHARED_INCLUDE_REQUESTED = False
 SHARED_PENDING = {}
 SHARED_FILES = frozenset()
 ORDER_PATHS = {}
@@ -83,9 +85,12 @@ def config():
     }
 
 
-def claim_sync(shared_versions=None):
+def claim_sync(shared_versions=None, *, include_shared=False):
+    global SHARED_INCLUDE_REQUESTED
     with SYNC_LOCK:
         SHARED_PENDING.update(shared_versions or {})
+        if include_shared:
+            SHARED_INCLUDE_REQUESTED = True
         if STATUS['busy']:
             STATUS['pending'] = True
             return False
@@ -93,12 +98,52 @@ def claim_sync(shared_versions=None):
         return True
 
 
+def scan_shared_now():
+    global SHARED_FILES, ORDER_PATHS
+    roots = shared_sources()
+    if not roots:
+        return {}
+    candidates, errors = {}, []
+    try:
+        candidates, errors = select_orders(roots, DATA_DIR / '.order-source')
+    except SourceError as exc:
+        with LOCK:
+            STATUS['shared_errors'] = [str(exc)]
+        return {}
+    scan_roots = [root for root in roots if root.exists() or not candidates]
+    paths, scan_errors = scan_source_files(scan_roots)
+    errors.extend(scan_errors)
+    paths = [p for p in paths
+             if not is_shared_order(p, roots) and not is_retired_campaign_workbook(p, roots)] + list(candidates)
+    versions = STORE.file_versions()
+    ready = {}
+    stable = {}
+    for path in paths:
+        try:
+            signature = file_signature(path, candidates.get(path))
+            stable[path] = signature
+            if versions.get(str(path)) != signature:
+                ready[path] = signature
+        except OSError as exc:
+            errors.append(f'{path.name}: {exc}')
+    with LOCK:
+        SHARED_FILES = frozenset(stable)
+        ORDER_PATHS = dict(candidates)
+        STATUS['shared_errors'] = list(errors)
+    return ready
+
+
 def sync_worker():
+    global SHARED_INCLUDE_REQUESTED
     while True:
         try:
             with SYNC_LOCK:
                 shared_versions = dict(SHARED_PENDING)
                 SHARED_PENDING.clear()
+                include_shared = SHARED_INCLUDE_REQUESTED
+                SHARED_INCLUDE_REQUESTED = False
+            if include_shared:
+                shared_versions.update(scan_shared_now())
             files = list(dict.fromkeys([*STORE.uploaded_files(), *shared_versions]))
             result = STORE.sync_files(files, expected_signatures=shared_versions, publish_lock=LOCK,
                                       read_path=workbook_path)
@@ -118,8 +163,8 @@ def sync():
         sync_worker()
 
 
-def request_sync(shared_versions=None):
-    if claim_sync(shared_versions):
+def request_sync(shared_versions=None, *, include_shared=False):
+    if claim_sync(shared_versions, include_shared=include_shared):
         threading.Thread(target=sync_worker, daemon=True).start()
 
 
@@ -144,11 +189,26 @@ def workbook_path(path):
     return path
 
 
+def _wait_shared(stop, delay):
+    if not isinstance(stop, threading.Event):
+        stop.wait(delay)
+        return
+    deadline = time.monotonic() + delay
+    while not stop.is_set() and not SHARED_WAKE.is_set():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        SHARED_WAKE.wait(min(remaining, 0.5))
+
+
 def watch_shared(stop):
     global SHARED_FILES, ORDER_PATHS
     monitor = SharedFileMonitor(shared_sources, STORE.file_versions, order_cache=DATA_DIR / '.order-source')
     while not stop.is_set():
         try:
+            if SHARED_WAKE.is_set():
+                SHARED_WAKE.clear()
+                monitor.next_scan = 0
             ready, delay = monitor.check()
             with LOCK:
                 SHARED_FILES = frozenset(monitor.stable_files)
@@ -159,7 +219,7 @@ def watch_shared(stop):
         except Exception as exc:
             STATUS['shared_errors'] = [str(exc)]
             delay = 60
-        stop.wait(delay)
+        _wait_shared(stop, delay)
 
 
 class ImportConflict(ValueError):
@@ -180,7 +240,7 @@ def import_workbook(stream, name, size, expected_folder='', replace_version=''):
     """Store the original bytes; incomplete uploads never become scanned workbooks."""
     if (not name or len(name) > 240 or name.endswith((' ', '.'))
             or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
-            or name.startswith('~$')
+            or name.startswith(('~$', '.'))
             or re.fullmatch(r'CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]', name.split('.')[0], re.I)):
         raise ValueError('文件名无效，请去掉路径、特殊字符或 Excel 临时文件前缀')
     if Path(name).suffix.lower() not in {'.xlsx', '.xlsm'}:
@@ -283,12 +343,39 @@ def data(dataset_id):
 
 def search_catalog(text):
     terms = tuple(dict.fromkeys(text.casefold().split()))
+    sources = source_directories(config())
+    roots = shared_sources()
+    status_cache = {}
+    versions = None
+
+    def is_active(file_path, is_report):
+        nonlocal versions
+        key = (file_path, is_report)
+        if key in status_cache:
+            return status_cache[key]
+        path = Path(file_path)
+        source = containing_source(path, sources)
+        if source is None or is_retired_campaign_workbook(path, roots):
+            status_cache[key] = False
+            return False
+        try:
+            physical = workbook_path(path)
+            if isinstance(physical, OrderReport):
+                if versions is None:
+                    versions = STORE.file_versions()
+                active = bool(is_report) and versions.get(str(path), '').startswith('op2:')
+            else:
+                active = not is_report and S_ISREG(physical.stat().st_mode)
+        except OSError:
+            active = False
+        status_cache[key] = active
+        return active
+
     result = STORE.search(terms, result_limit=SEARCH_RESULT_LIMIT, row_limit=SEARCH_ROW_LIMIT,
                           table_row_limit=SEARCH_TABLE_ROW_LIMIT, cell_limit=SEARCH_CELL_LIMIT,
-                          seconds=SEARCH_SECONDS)
+                          seconds=SEARCH_SECONDS, is_active=is_active)
     if result['hits']:
         records = [hit['table'] for hit in result['hits']]
-        sources = source_directories(config())
         files = workbook_stats((row['file_path'] for row in records), sources, include_unindexed=False)
         catalog(records, sources=sources, files=files)
     return result
@@ -312,10 +399,11 @@ def workbook_stats(indexed_paths, sources, *, include_unindexed=True):
     paths = {Path(path) for path in indexed_paths}
     if include_unindexed:
         paths.update(STORE.uploaded_files(), SHARED_FILES)
+    roots = shared_sources()
     files = {}
     versions = None
     for path in paths:
-        if containing_source(path, sources) is None:
+        if containing_source(path, sources) is None or is_retired_campaign_workbook(path, roots):
             continue
         try:
             physical = workbook_path(path)
@@ -858,7 +946,8 @@ class Handler(SimpleHTTPRequestHandler):
                 self.diagnose('client %s', json.dumps(client_diagnostics(payload)))
                 return self.send_json({'logged': True})
             if self.path == '/api/sync':
-                request_sync()
+                request_sync(include_shared=True)
+                SHARED_WAKE.set()
                 return self.send_json({'started': True})
             if self.path == '/api/recognition':
                 table = find_dataset(payload['id'])
@@ -940,7 +1029,12 @@ def run_server(open_browser=False, port=DEFAULT_PORT):
             STORE.enable_concurrent_reads()
         except sqlite3.Error as exc:
             print(f'数据库并发读取模式未启用：{exc}', file=sys.stderr)
+        try:
+            STORE.purge_hidden_temp_files()
+        except sqlite3.Error as exc:
+            print(f'清理历史临时索引失败：{exc}', file=sys.stderr)
         stop = threading.Event()
+        SHARED_WAKE.clear()
         threading.Thread(target=watch_shared, args=(stop,), daemon=True).start()
         request_sync()  # Recheck persisted uploads with this parser version on every startup.
         print('\n'.join(startup_diagnostics()), file=sys.stderr, flush=True)
@@ -954,6 +1048,7 @@ def run_server(open_browser=False, port=DEFAULT_PORT):
             pass
         finally:
             stop.set()
+            SHARED_WAKE.set()
 
 
 if __name__ == '__main__':

@@ -145,6 +145,71 @@ class SharedSyncTests(unittest.TestCase):
         self.assertEqual(list(self.check(350)[0]), [])
         self.assertEqual(list(self.monitor.pending), [self.path])
 
+    def test_hidden_temp_files_are_skipped_and_purged(self):
+        hidden = self.shared / '.sales.refreshing.xlsx'
+        lock = self.shared / '~$sales.xlsx'
+        hidden.write_bytes(self.path.read_bytes())
+        lock.write_bytes(self.path.read_bytes())
+        found, errors = scan_source_files(self.shared)
+        self.assertFalse(errors)
+        self.assertEqual(found, [self.path])
+
+        # Simulate legacy indexed phantom temp workbooks and verify purge cleans only them.
+        self.store.sync_files([self.path, hidden, lock])
+        self.assertEqual(len(self.store.catalog()), 3)
+        purged = self.store.purge_hidden_temp_files()
+        self.assertEqual(purged, 2)
+        self.assertEqual([row.file_name for _, row in self.store.catalog().iterrows()], ['sales.xlsx'])
+        self.assertNotIn(str(hidden), self.store.file_versions())
+        self.assertNotIn(str(lock), self.store.file_versions())
+        self.assertIn(str(self.path), self.store.file_versions())
+
+    def test_retired_campaign_workbook_skipped_only_when_campaign_db_published(self):
+        import sqlite3
+        from contextlib import closing
+        from shared_sync import RETIRED_CAMPAIGN_WORKBOOK, is_retired_campaign_workbook
+
+        orders = self.shared / '订单汇总'
+        orders.mkdir()
+        retired = orders / RETIRED_CAMPAIGN_WORKBOOK
+        retired.write_bytes(self.path.read_bytes())
+        self.assertFalse(is_retired_campaign_workbook(retired, [self.shared]))
+
+        db_path = self.root / 'database' / 'vehicle-config' / 'campaigns' / 'campaigns.sqlite3'
+        db_path.parent.mkdir(parents=True)
+        with closing(sqlite3.connect(db_path)) as con:
+            con.execute('CREATE TABLE draft (id INTEGER PRIMARY KEY, published_revision INTEGER)')
+            con.execute('INSERT INTO draft VALUES (1, 0)')
+            con.commit()
+        self.assertFalse(is_retired_campaign_workbook(retired, [self.shared]))
+        with closing(sqlite3.connect(db_path)) as con:
+            con.execute('UPDATE draft SET published_revision=2 WHERE id=1')
+            con.commit()
+        self.assertTrue(is_retired_campaign_workbook(retired, [self.shared]))
+
+        self.check(0)
+        self.assertNotIn(retired, self.monitor.pending)
+
+    def test_manual_sync_immediately_scans_shared_files(self):
+        import server
+        import threading
+        self.store.sync_files([self.path])
+        self.write(777)
+        with (
+            patch.object(server, 'STORE', self.store),
+            patch.object(server, 'DATA_DIR', self.root),
+            patch.object(server, 'LOCK', threading.RLock()),
+            patch.object(server, 'SYNC_LOCK', threading.Lock()),
+            patch.object(server, 'STATUS', {'busy': False, 'errors': [], 'last_sync': None}),
+            patch.object(server, 'SHARED_PENDING', {}),
+            patch.object(server, 'SHARED_INCLUDE_REQUESTED', False),
+            patch.object(server, 'shared_sources', return_value=[self.shared]),
+        ):
+            self.assertTrue(server.claim_sync(include_shared=True))
+            server.sync_worker()
+        table = self.store.catalog().iloc[0]
+        self.assertEqual(self.store.load(table.id).iloc[0]['Sales'], 777)
+
 
 if __name__ == '__main__':
     unittest.main()

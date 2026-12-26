@@ -169,6 +169,31 @@ class Warehouse:
         with self.connect() as connection:
             return dict(connection.execute('SELECT path, signature FROM file_versions'))
 
+    def purge_hidden_temp_files(self) -> int:
+        """Remove previously indexed dot-prefixed or Excel lock temp workbooks."""
+        with self.connect() as connection:
+            connection.execute('BEGIN IMMEDIATE')
+            rows = connection.execute(
+                "SELECT id, sql_table, file_name FROM datasets WHERE file_name LIKE '.%' OR file_name LIKE '~$%'"
+            ).fetchall()
+            for row in rows:
+                quote = '"' + str(row['sql_table']).replace('"', '""') + '"'
+                connection.execute(f'DROP TABLE IF EXISTS {quote}')
+            if rows:
+                connection.execute(
+                    "DELETE FROM datasets WHERE file_name LIKE '.%' OR file_name LIKE '~$%'"
+                )
+            version_paths = [
+                row['path'] for row in connection.execute('SELECT path FROM file_versions')
+                if Path(row['path']).name.startswith(('.', '~$'))
+            ]
+            if version_paths:
+                connection.executemany(
+                    'DELETE FROM file_versions WHERE path=?',
+                    [(path,) for path in version_paths],
+                )
+            return len(rows)
+
     def sync_files(self, files: list[Path], force: bool = False, errors=None, expected_signatures=None,
                    *, publish_lock=None, read_path=None) -> ScanResult:
         errors = list(errors or [])
@@ -364,7 +389,7 @@ class Warehouse:
             cursor.close()
         return examples, examined
 
-    def search(self, terms, *, result_limit, row_limit, table_row_limit, cell_limit, seconds):
+    def search(self, terms, *, result_limit, row_limit, table_row_limit, cell_limit, seconds, is_active=None):
         result = {'hits': [], 'found_count': 0, 'results_truncated': False, 'content_truncated': False}
         if not terms:
             return result
@@ -375,6 +400,11 @@ class Warehouse:
             metadata_matches, candidates = [], []
             for record in connection.execute('SELECT * FROM datasets ORDER BY file_name, sheet_name, table_name'):
                 table = dict(record)
+                if table['file_name'].startswith(('.', '~$')):
+                    continue
+                is_report = table['sql_table'].startswith('report_')
+                if is_active is not None and not is_active(table['file_path'], is_report):
+                    continue
                 fields = json.loads(table['columns_json'])
                 context = ' '.join((table['file_name'], table['sheet_name'], table['table_name'],
                                     *(field['name'] for field in fields))).casefold()

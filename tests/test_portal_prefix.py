@@ -107,7 +107,7 @@ class PortalPrefixTests(unittest.TestCase):
             self.assertEqual(self.request(mount + '/api/not-registered')[0], 404)
 
     def test_post_preserves_origin_check_at_both_mounts(self):
-        self.patch_value('request_sync', lambda: None)
+        self.patch_value('request_sync', lambda **_kw: None)
         for mount in ('', '/quicklook'):
             endpoint = mount + '/api/sync'
             self.assertEqual(self.request(endpoint, method='POST', origin='http://127.0.0.1:4173')[0], 200)
@@ -117,7 +117,7 @@ class PortalPrefixTests(unittest.TestCase):
                                                    'X-Forwarded-Proto': 'https'})[0], 403)
 
     def test_host_allows_configured_portal_and_loopback(self):
-        self.patch_value('request_sync', lambda: None)
+        self.patch_value('request_sync', lambda **_kw: None)
         for host in ('planhub.example', 'localhost:9473', '[::1]:9473'):
             self.assertEqual(self.request('/quicklook/', host=host, method='HEAD')[0], 200)
         self.assertEqual(self.request('/quicklook/api/sync', host='planhub.example', method='POST',

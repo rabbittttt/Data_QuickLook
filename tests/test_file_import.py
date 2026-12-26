@@ -66,6 +66,8 @@ class FileImportHTTPTests(unittest.TestCase):
         self.stack.enter_context(patch.object(server, 'LOCK', threading.RLock()))
         self.stack.enter_context(patch.object(server, 'SYNC_LOCK', threading.Lock()))
         self.stack.enter_context(patch.object(server, 'SHARED_PENDING', {}))
+        self.stack.enter_context(patch.object(server, 'SHARED_INCLUDE_REQUESTED', False))
+        self.stack.enter_context(patch.object(server, 'shared_sources', return_value=[]))
         self.stack.enter_context(patch.object(server, 'config', return_value={
             'folder': str(self.folder), 'auto': False,
         }))

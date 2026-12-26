@@ -1,5 +1,9 @@
 """Observe shared workbooks before publishing stable versions to the warehouse."""
 
+from contextlib import closing
+import os
+from pathlib import Path
+import sqlite3
 import time
 
 from order_source import OrderReport, SourceError, is_order_file, missing_names, mode, resolve_files
@@ -8,10 +12,39 @@ from warehouse import file_signature, scan_source_files
 
 SCAN_INTERVAL = 5 * 60
 STABLE_INTERVAL = 60
+RETIRED_CAMPAIGN_WORKBOOK = '小订及首销数据整理.xlsx'
 
 
 def is_shared_order(path, roots):
     return path.parent.name == '订单汇总' and path.parent.parent in roots and is_order_file(path.name)
+
+
+def _campaign_db_published(shared_root: Path) -> bool:
+    configured = os.environ.get('VEHICLE_CONFIG_CAMPAIGN_DB', '').strip()
+    candidates = [Path(configured)] if configured else [
+        shared_root.parent / 'database' / 'vehicle-config' / 'campaigns' / 'campaigns.sqlite3'
+    ]
+    for db_path in candidates:
+        try:
+            if not db_path.is_file():
+                continue
+            with closing(sqlite3.connect(db_path.resolve().as_uri() + '?mode=ro', uri=True, timeout=2)) as con:
+                row = con.execute('SELECT published_revision FROM draft WHERE id=1').fetchone()
+                if row and int(row[0] or 0) > 0:
+                    return True
+        except (sqlite3.Error, OSError, ValueError, TypeError):
+            continue
+    return False
+
+
+def is_retired_campaign_workbook(path, roots):
+    path = Path(path)
+    if path.name != RETIRED_CAMPAIGN_WORKBOOK or path.parent.name != '订单汇总':
+        return False
+    shared_root = path.parent.parent
+    if shared_root not in roots:
+        return False
+    return _campaign_db_published(shared_root)
 
 
 def select_orders(roots, cache):
@@ -78,9 +111,11 @@ class SharedFileMonitor:
             paths, errors = scan_source_files(scan_roots)
             if self.order_cache:
                 self.errors.extend(errors)
-                paths = [p for p in paths if not is_shared_order(p, roots)] + list(self.candidates)
+                paths = [p for p in paths
+                         if not is_shared_order(p, roots) and not is_retired_campaign_workbook(p, roots)] + list(self.candidates)
             else:
                 self.errors = errors
+                paths = [p for p in paths if not is_retired_campaign_workbook(p, roots)]
             versions = self.versions()
             # An inaccessible or removed source must not be treated as stable.
             visible = set(paths)

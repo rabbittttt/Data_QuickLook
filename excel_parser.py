@@ -63,7 +63,7 @@ def scan_excel_files(folder: str | Path) -> list[Path]:
         for path in root.rglob("*")
         if path.is_file()
         and path.suffix.lower() in SUPPORTED_SUFFIXES
-        and not path.name.startswith("~$")
+        and not path.name.startswith(("~$", "."))
     )
 
 

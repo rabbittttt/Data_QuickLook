@@ -97,6 +97,21 @@ class SearchHTTPTests(unittest.TestCase):
         self.assertTrue(result['results_truncated'])
         self.assertFalse(result['content_truncated'])
 
+    def test_search_excludes_archived_and_hidden_temp_files(self):
+        self.add_table('active.xlsx', 'Needle Active', ['ok'])
+        self.add_table('.phantom.refreshing.xlsx', 'Needle Hidden', ['ok'])
+        self.add_table('removed.xlsx', 'Needle Removed', ['ok'])
+        (self.root / 'uploads' / 'removed.xlsx').unlink()
+        with (
+            patch.object(server, 'config', return_value={'folder': str(self.root / 'uploads'), 'folders': [str(self.root / 'uploads')], 'auto': False}),
+            patch.object(server, 'shared_sources', return_value=[]),
+            patch.object(self.store, 'uploaded_files', side_effect=AssertionError('Search must not enumerate uploads')),
+        ):
+            status, result = self.search('needle')
+        self.assertEqual(status, 200)
+        self.assertEqual(result['found_count'], 1)
+        self.assertEqual([hit['table']['file_name'] for hit in result['hits']], ['active.xlsx'])
+
     def test_extra_requests_are_rejected_instead_of_queuing(self):
         slots = BoundedSemaphore(1)
         with patch.object(server, 'SEARCH_SLOTS', slots):
