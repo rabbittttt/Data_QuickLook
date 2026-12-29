@@ -39,13 +39,12 @@ h2,.chart-section-heading h2,.overview-cards .cardtop h3,.recommend-grid h3{font
 h3{font-size:15px;line-height:1.45}
 #nav button,button,input,select,textarea{font-size:var(--type-body)}
 table,.raw-grid tbody th,td,th{font-size:var(--type-table)}
-.workspace-header .brand small,#nav em,.studio-settings-heading small,.tag{font-size:var(--type-note)}
+.workspace-header .brand small,#nav em,.tag{font-size:var(--type-note)}
 
 .pagehead{align-items:center;gap:12px;margin-bottom:16px}
 main .pagehead:not(:empty){justify-content:space-between;margin:0 0 16px}
 main .pagehead h1{margin:0;font-weight:700}
 .pagehead p{font-size:13px;line-height:1.5;margin-top:3px}
-.eyebrow{font-size:var(--type-note);letter-spacing:1.4px;margin-bottom:3px}
 .meta,small,.muted{color:var(--text-secondary)}
 .meta{line-height:1.55}
 .pagehead p,.sectionhead h2,.sectionhead h3,.cardtop h3,.cardtop p,.saved-card h3,.resultrow,.meta,.notice{overflow-wrap:anywhere}
@@ -130,7 +129,6 @@ button.link{min-height:32px;padding:4px 6px}
 .studio-builder[open]>summary::before,.mapping-picker[open]>summary::before,.applied-series-manager[open]>summary::before,.hierarchy-disclosure[open]>summary::before,.builder-more[open]>summary::before,.numeric-details[open]>summary::before{transform:rotate(90deg);background:transparent}
 .studio-builder>summary:focus-visible,.mapping-picker>summary:focus-visible,.applied-series-manager>summary:focus-visible,.hierarchy-disclosure>summary:focus-visible,.builder-more>summary:focus-visible,.numeric-details>summary:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
 .studio-settings-heading strong{flex:0 1 auto;font-size:14px;overflow-wrap:anywhere}
-.studio-settings-heading small{margin-left:auto;text-align:right}
 .applied-series-manager>summary .meta,.hierarchy-disclosure>summary .meta{margin:0;font-size:12px;min-width:0}
 .mapping-picker>summary{flex-wrap:wrap}
 .mapping-picker>summary span{margin-left:0;font-size:12px;overflow-wrap:anywhere;min-width:0}
@@ -289,8 +287,7 @@ button.stat-card:hover{background:var(--card);border-color:#b7c7f5;box-shadow:va
 .stat-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .stat-head span{color:var(--ink);font-size:var(--type-body);font-weight:650}
 .stat-head svg{width:18px;height:18px;flex:none;color:var(--primary)}
-.stat b{margin:10px 0 4px;font-size:26px;font-weight:700;letter-spacing:-.04em;line-height:1.18;overflow-wrap:anywhere}
-.stat>span{display:block;line-height:1.45}
+.stat b{margin:10px 0 0;font-size:26px;font-weight:700;letter-spacing:-.04em;line-height:1.18;overflow-wrap:anywhere}
 
 .overview-cards{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:14px}
 .overview-cards .card{display:flex;flex-direction:column;transition:border-color .16s ease,box-shadow .16s ease}

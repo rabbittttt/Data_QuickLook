@@ -46,7 +46,6 @@ nav em{margin-left:auto;font-size:11px;font-style:normal;background:#edf2ff;padd
 .top-actions{margin-left:auto;display:flex;align-items:center;gap:8px}
 .app{margin-left:0}
 main{max-width:none;margin:auto;padding:20px 22px 40px}
-.eyebrow{font-size:11px;font-weight:650;letter-spacing:1.4px;color:var(--primary);margin-bottom:4px}
 .pagehead{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-bottom:16px}
 .pagehead p{color:var(--muted);margin-top:4px;font-size:13px}
 .pagehead:empty{display:none}

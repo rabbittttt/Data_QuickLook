@@ -38,7 +38,7 @@
     const pending=jobs.filter(job=>job.result==='pending').length;
     start.disabled=!pending;
     if(clear)clear.hidden=!jobs.length;
-    status.textContent=jobs.length?`已选择 ${jobs.length} 个文件，${pending} 个可导入。`:'选择文件后开始导入。';
+    status.textContent=jobs.length?`已选择 ${jobs.length} 个文件，${pending} 个可导入。`:'';
     done.textContent='关闭';
   }
 
@@ -68,7 +68,7 @@
     if(busy)return;
     jobs=[];input.value='';renderJobs();start.textContent='开始导入';
     progress.hidden=true;start.hidden=false;start.disabled=true;clear.hidden=true;
-    status.textContent='选择文件后开始导入。';done.textContent='关闭';
+    status.textContent='';done.textContent='关闭';
   });
 
   function confirmOverwrite(file,conflict,changed){

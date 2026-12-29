@@ -50,13 +50,13 @@
   <p class="meta">支持多选 .xlsx、.xlsm，单个文件不超过 256 MB。同名文件会先请你确认，确认后覆盖原文件；取消则跳过该文件。</p>
   <label class="import-picker import-dropzone" id="importDropzone" for="importFiles">
     <svg class="import-drop-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-    <span class="import-drop-title">点击选择或拖拽 Excel 文件到此处</span>
-    <span class="import-drop-hint">支持同时选择多个 .xlsx / .xlsm 文件</span>
+    <span class="import-drop-title">选择或拖入 Excel 文件</span>
+    <span class="import-drop-hint">.xlsx / .xlsm · 可多选</span>
     <input id="importFiles" type="file" accept=".xlsx,.xlsm" multiple aria-describedby="importStatus">
   </label>
   <ul id="importList" class="import-list" aria-label="文件导入结果"></ul>
   <progress id="importProgress" max="1" value="0" aria-label="文件上传进度" hidden></progress>
-  <p id="importStatus" class="meta" role="status" aria-live="polite">选择文件后开始导入。</p>
+  <p id="importStatus" class="meta" role="status" aria-live="polite"></p>
   <div class="import-actions"><button id="importClear" type="button" hidden>清空列表</button><button id="importStart" class="primary" disabled>开始导入</button><form method="dialog"><button id="importDone">关闭</button></form></div>
 </dialog>
 <dialog id="importOverwriteDialog" aria-labelledby="importOverwriteTitle" aria-describedby="importOverwriteNote">

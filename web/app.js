@@ -66,7 +66,7 @@ function options(values,selected){
   const stale=selected!=null&&selected!==''&&!values.includes(selected)?`<option value="${esc(selected)}" selected>[已失效] ${esc(selected)}</option>`:'';
   return stale+values.map(v=>`<option value="${esc(v)}" ${v===selected?'selected':''}>${esc(v)}</option>`).join('');
 }
-function empty(title,subtitle,actionHtml=''){return `<div class="panel empty"><h2>${esc(title)}</h2><p>${esc(subtitle)}</p>${actionHtml}</div>`;}
+function empty(title,subtitle,actionHtml=''){return `<div class="panel empty"><h2>${esc(title)}</h2>${subtitle?`<p>${esc(subtitle)}</p>`:''}${actionHtml}</div>`;}
 function grid(rows,columns,display=(row,key)=>fmt(row[key])){
   const head=columns.map(c=>`<th>${esc(c)}</th>`).join('');
   const body=rows.map(row=>{
@@ -254,7 +254,7 @@ function overviewSeries(table, rows){
 async function home(token){
 const tables=activeTables(),recommended=recommend();
 if(!tables.length){
-  $('#main').innerHTML=tabHeading('数据概览')+`<div class="panel empty empty-hero"><div class="empty-hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div><h2>欢迎使用数据速查</h2><p>导入 Excel 文件或同步工作空间后，系统会自动识别表格区域、生成趋势概览并支持多维度图表对比。</p><button id="emptyImport" class="primary">导入 Excel 文件</button></div>`;
+  $('#main').innerHTML=tabHeading('数据概览')+`<div class="panel empty empty-hero"><div class="empty-hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div><h2>暂无数据</h2><button id="emptyImport" class="primary">导入 Excel 文件</button></div>`;
   $('#emptyImport')?.addEventListener('click',()=>$('#importButton').click());
   return;
 }
@@ -265,7 +265,7 @@ const metrics=[
   ['已导入行',tables.reduce((n,t)=>n+t.row_count,0),'包含明细、汇总和辅助区','M4 15V9m4 6V5m4 10v-4m4 4V3','explore'],
 ];
 const cards=recommended.map((t,i)=>`<article class="card"><div class="cardtop"><h3>${esc(metricFields(t)[0].name)} · ${esc(chooseDimension(t))}</h3><span class="tag">${/日期|月份/.test(chooseDimension(t))?'趋势分析':'分类对比'}</span><p title="${esc(t.relative_path)}">${esc(t.file_name)} / ${esc(t.sheet_name)}</p></div><div class="mini-chart mini-chart-loading" id="mini${i}" aria-busy="true">${'<span class="chart-skeleton-bar"></span>'.repeat(5)}</div><div class="cardfoot"><span>${t.row_count} 行 · ${esc(t.range_ref)}</span><button class="link" data-recommend="${t.id}" disabled>打开分析 ↗</button></div></article>`).join('');
-$('#main').innerHTML=tabHeading('数据概览')+`<div class="stats">${metrics.map(([label,value,sub,icon,target])=>`<button type="button" class="stat stat-card" data-stat-nav="${target}"><div class="stat-head"><span>${label}</span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icon}"/></svg></div><b>${fmt(value)}</b><span>${sub}</span></button>`).join('')}</div><div class="sectionhead"><div><h2>推荐分析</h2><p>根据字段类型生成起点，点击卡片即可调整指标与口径</p></div></div><div class="cards overview-cards">${cards}</div>`;
+$('#main').innerHTML=tabHeading('数据概览')+`<div class="stats">${metrics.map(([label,value,hint,icon,target])=>`<button type="button" class="stat stat-card" data-stat-nav="${target}" title="${esc(hint)}"><div class="stat-head"><span>${label}</span><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icon}"/></svg></div><b>${fmt(value)}</b></button>`).join('')}</div><div class="sectionhead"><div><h2>推荐分析</h2></div></div><div class="cards overview-cards">${cards}</div>`;
 document.querySelectorAll('[data-stat-nav]').forEach(el=>el.onclick=()=>{
   if(el.dataset.statNav==='compare')state.openBuilder=true;
   go(el.dataset.statNav);
@@ -333,7 +333,7 @@ async function viewTable(id){
 }
 async function rawDialog(id){
 const t=tableById(id);
-$('#dialogBody').innerHTML=`<div class="eyebrow">RECOGNITION / 识别修正</div><h2 id="dialogTitle">调整识别规则</h2><p class="meta">${esc(t.file_name)} / ${esc(t.sheet_name)}</p><button id="correctionSource">在数据管理中核对原表</button><div class="formgrid"><label>数据区域（第一行为表头）<input id="correctRange" value="${esc(t.range_ref)}"></label><label>表名<input id="correctName" value="${esc(t.table_name)}"></label><button class="primary" id="correctSave">保存识别规则并重新读取</button><p class="meta">规则单独保存，不修改原文件。离开弹窗前请先保存修改。</p></div>`;
+$('#dialogBody').innerHTML=`<h2 id="dialogTitle">调整识别规则</h2><p class="meta">${esc(t.file_name)} / ${esc(t.sheet_name)}</p><button id="correctionSource">在数据管理中核对原表</button><div class="formgrid"><label>数据区域（第一行为表头）<input id="correctRange" value="${esc(t.range_ref)}"></label><label>表名<input id="correctName" value="${esc(t.table_name)}"></label><button class="primary" id="correctSave">保存识别规则并重新读取</button><p class="meta">规则单独保存，不修改原文件。离开弹窗前请先保存修改。</p></div>`;
 $('#correctionSource').onclick=()=>openOriginal(id);
 if(!$('#dialog').open)$('#dialog').showModal();
 $('#correctSave').onclick=async()=>{try{$('#correctSave').disabled=true;await api('recognition',{id,range:$('#correctRange').value.trim().toUpperCase(),name:$('#correctName').value});$('#dialog').close();await refreshCatalog({force:true});go(state.page,{background:true});toast('规则已保存，原文件未修改');}catch(e){toast(e.message);}finally{if($('#correctSave'))$('#correctSave').disabled=false;}};
@@ -404,14 +404,20 @@ function drawComparison(aggregate=createChartAggregator()){
   }
   const orderMismatch=type!=='facet'&&new Set(valid.map(s=>s.axisOrder||'auto')).size>1;
   const axisReason=temporalFlags.some(Boolean)&&temporalFlags.some(value=>!value)?'时间与分类横轴不同':incompatibleTime?'时间粒度或年份口径不同':'分类横轴的维度不同，或无法确认类别含义一致';
-  $('#recommendNote').textContent=(state.chartPreview?'草稿预览 · 尚未应用。':'已应用 · ')+(type==='table'?(incompatibleAxes?axisReason+'，按系列分别展示。':''):incompatibleAxes?axisReason+'，已强制独立分面；各组使用自己的横轴，不计算组间差值。':temporal?'推荐趋势折线；同粒度时间自动对齐，缺失值保留断点。':'推荐分类柱状图，多系列并排显示。')+` 共 ${valid.length} 条系列，${type==='table'?'表中':paging?'本页':'图中'}显示 ${displayCount} 个数据项。${swapped&&type!=='table'?' 已交换 X / Y 轴。':''}`+(type!=='table'&&valid.length>20?' 系列较多，可用图例筛选或切换分面查看；已保留全部选择。':'')+(orderMismatch?' 共用横轴按第一组的排序设置。':'')+(errors.length?' 未绘制：'+errors.join('；'):'');
+  const notices=[];
+  if(state.chartPreview)notices.push('草稿预览 · 尚未应用');
+  if(incompatibleAxes)notices.push(axisReason+(type==='table'?'，按系列分别展示':'，已强制独立分面，不计算组间差值'));
+  if(type!=='table'&&valid.length>20)notices.push('系列较多，已保留全部选择');
+  if(orderMismatch)notices.push('横轴按第一组排序');
+  if(errors.length)notices.push('未绘制：'+errors.join('；'));
+  $('#recommendNote').textContent=notices.join('。');
   const stage=state.chartPreview?'preview':'applied';
   const canvasPanel=$('#chartCanvasPanel');if(canvasPanel?.dataset)canvasPanel.dataset.stage=stage;
   const stageEl=$('#chartStage');if(stageEl?.dataset)stageEl.dataset.stage=stage;
   const metaBadges=$('#chartMetaBadges');
   if(metaBadges&&'innerHTML'in metaBadges){
     const typeText=type==='table'?'仅表格':type==='facet'?'独立分面':type==='line'?'趋势折线':'分组柱状';
-    metaBadges.innerHTML=[`<span class="chart-badge">${typeText}</span>`,`<span class="chart-badge">${valid.length} 条系列</span>`,`<span class="chart-badge">${displayCount} 个数据项</span>`,...(swapped&&type!=='table'?['<span class="chart-badge">已交换 X/Y</span>']:[])].join('');
+    metaBadges.innerHTML=displayCount?[`<span class="chart-badge">${typeText}</span>`,`<span class="chart-badge">${valid.length} 条系列</span>`,`<span class="chart-badge">${displayCount} 个数据项</span>`,...(swapped&&type!=='table'?['<span class="chart-badge">已交换 X/Y</span>']:[])].join(''):'';
   }
   $('.numeric-details')?.classList?.toggle?.('table-only-active',type==='table');
   const rows=incompatibleAxes?groups.flatMap((g,i)=>ownKeys[i].map(k=>({'系列':labels[i],'对比项':k,'数值':g.get(k)??null}))):keys.map(k=>{const row={'对比项':k};groups.forEach((g,i)=>row[labels[i]]=g.get(k)??null);if(state.baseline&&groups.length>1){const base=groups[0].get(k);groups.slice(1).forEach((g,j)=>{const value=g.get(k);row[labels[j+1]+' 差值']=value==null||base==null?null:value-base;row[labels[j+1]+' 变化率%']=value==null||base==null||base===0?null:(value-base)/base*100;});}return row;});
@@ -435,7 +441,7 @@ function drawComparison(aggregate=createChartAggregator()){
   $('#compareGrid').innerHTML=rows.length?grid(rows.slice(0,300),Object.keys(rows[0]),displayValue)+(rows.length>300?`<p class="meta">预览前 300 / ${rows.length} 行；导出 CSV 包含全部行和系列。</p>`:''):'<div class="empty">没有匹配的数据，请调整筛选或维度。</div>';
   $('#exportCompare').onclick=()=>exportCSV(rows,rows.length?Object.keys(rows[0]):['对比项'],'数据速查-数据对比.csv');
   $('#compareChart').style.display=type==='table'?'none':'block';
-  if(type==='table'||!displayCount){$('#compareChart').innerHTML=type==='table'?'':'<div class="empty">'+(errors.length?'部分图表参数需要修正，请查看上方提示。':'选择当前表格与参数，在此预览图表。')+'</div>';return;}
+  if(type==='table'||!displayCount){$('#compareChart').innerHTML=type==='table'?'':'<div class="empty">'+(errors.length?'部分图表参数需要修正，请查看上方提示。':'暂无图表数据')+'</div>';return;}
   $('#compareChart').innerHTML='';
   const categoryAxis={type:'category',data:shown,axisLabel:{hideOverlap:true,width:110,overflow:'truncate'},inverse:swapped};
   const valueAxis={type:'value',splitLine:{lineStyle:{color:chartGrid,type:'dashed'}}};
@@ -475,10 +481,10 @@ function storedList(key,valid){
 function views(){
   return storedList('shujian-views',v=>v&&Array.isArray(v.basket)&&v.basket.every(validSeries));
 }
-function saveView(){$('#dialogBody').innerHTML='<div class="eyebrow">SAVE ANALYSIS</div><h2 id="dialogTitle">保存这组对比</h2><form id="saveViewForm" class="formgrid"><label>分析名称<input id="viewName" placeholder="例如：M8 与 M9 锁单对比" required></label><button type="submit" class="primary" id="confirmSave">保存</button></form>';$('#dialog').showModal();$('#viewName').focus();$('#saveViewForm').onsubmit=event=>{event.preventDefault();const name=$('#viewName').value.trim();if(!name)return toast('请输入分析名称');const all=views();all.push({name,basket:structuredClone(state.basket),type:state.chartType,axisSwapped:state.axisSwapped,limit:state.limit,baseline:state.baseline,date:new Date().toLocaleDateString('zh-CN')});try{localStorage.setItem('shujian-views',JSON.stringify(all));$('#dialog').close();toast('已保存。同步数据后再次打开会使用最新数据。');}catch{toast('浏览器存储不可用，请导出分析数据');}};}
+function saveView(){$('#dialogBody').innerHTML='<h2 id="dialogTitle">保存这组对比</h2><form id="saveViewForm" class="formgrid"><label>分析名称<input id="viewName" placeholder="例如：M8 与 M9 锁单对比" required></label><button type="submit" class="primary" id="confirmSave">保存</button></form>';$('#dialog').showModal();$('#viewName').focus();$('#saveViewForm').onsubmit=event=>{event.preventDefault();const name=$('#viewName').value.trim();if(!name)return toast('请输入分析名称');const all=views();all.push({name,basket:structuredClone(state.basket),type:state.chartType,axisSwapped:state.axisSwapped,limit:state.limit,baseline:state.baseline,date:new Date().toLocaleDateString('zh-CN')});try{localStorage.setItem('shujian-views',JSON.stringify(all));$('#dialog').close();toast('已保存。同步数据后再次打开会使用最新数据。');}catch{toast('浏览器存储不可用，请导出分析数据');}};}
 function renameView(index){
   const all=views(),item=all[index];if(!item)return;
-  $('#dialogBody').innerHTML=`<div class="eyebrow">RENAME ANALYSIS</div><h2 id="dialogTitle">重命名分析</h2><form id="renameViewForm" class="formgrid"><label>分析名称<input id="renameViewInput" value="${esc(item.name)}" required></label><button type="submit" class="primary">保存名称</button></form>`;
+  $('#dialogBody').innerHTML=`<h2 id="dialogTitle">重命名分析</h2><form id="renameViewForm" class="formgrid"><label>分析名称<input id="renameViewInput" value="${esc(item.name)}" required></label><button type="submit" class="primary">保存名称</button></form>`;
   $('#dialog').showModal();$('#renameViewInput').focus();$('#renameViewInput').select();
   $('#renameViewForm').onsubmit=event=>{
     event.preventDefault();
@@ -491,7 +497,7 @@ function saved(){
   const chartNames={auto:'推荐默认',bar:'分组柱状',line:'趋势折线',facet:'独立分面',table:'仅表格'};
   const all=views();
   const undoBanner=state.savedUndo?`<div class="undo-banner" role="status"><span>已移除「${esc(state.savedUndo.item.name)}」</span><button type="button" id="undoSavedDelete">撤销移除</button></div>`:'';
-  $('#main').innerHTML=tabHeading('收藏的分析')+undoBanner+(all.length?`<div class="cards">${all.map((v,i)=>`<article class="card saved-card"><div class="saved-card-head"><span class="tag">${v.basket.length} 个系列</span><span class="tag">${esc(chartNames[v.type||'auto']||'推荐默认')}</span></div><h3>${esc(v.name)}</h3><p>${esc(v.date)} · ${esc(v.basket.map(s=>s.businessMetric||s.metric).join(' / '))}</p><div class="saved-card-actions"><button class="primary" data-openview="${i}">打开分析 →</button><button data-renameview="${i}">重命名</button><button data-deleteview="${i}">移除收藏</button></div></article>`).join('')}</div>`:empty('还没有收藏的分析','在对比分析中选择「保存分析」，下次即可直接打开。'));
+  $('#main').innerHTML=tabHeading('收藏的分析')+undoBanner+(all.length?`<div class="cards">${all.map((v,i)=>`<article class="card saved-card"><div class="saved-card-head"><span class="tag">${v.basket.length} 个系列</span><span class="tag">${esc(chartNames[v.type||'auto']||'推荐默认')}</span></div><h3>${esc(v.name)}</h3><p>${esc(v.date)} · ${esc(v.basket.map(s=>s.businessMetric||s.metric).join(' / '))}</p><div class="saved-card-actions"><button class="primary" data-openview="${i}">打开分析 →</button><button data-renameview="${i}">重命名</button><button data-deleteview="${i}">移除收藏</button></div></article>`).join('')}</div>`:empty('暂无收藏的分析'));
   $('#undoSavedDelete')?.addEventListener?.('click',()=>{
     const entry=state.savedUndo;if(!entry)return;
     const list=views();list.splice(Math.min(entry.index,list.length),0,entry.item);

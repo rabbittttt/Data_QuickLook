@@ -98,15 +98,15 @@ async function chartStudio(token){
     openOriginal(draft.id||state.basket[0]?.id);
   };
   const manager=document.createElement('details');manager.className='applied-series-manager';manager.open=!!state.seriesManagerOpen;
-  manager.innerHTML='<summary>管理已应用系列 <span class="meta">编辑 / 移除 · '+state.basket.length+' 条</span></summary>';
+  manager.innerHTML='<summary>管理已应用系列 <span class="meta">'+state.basket.length+' 条</span></summary>';
   const resizeCharts=()=>requestAnimationFrame(()=>state.charts.forEach(c=>c.resize()));
   manager.ontoggle=()=>{state.seriesManagerOpen=manager.open;resizeCharts();};
   const ribbon=document.createElement('div');ribbon.className='series-ribbon'+(state.basket.length>8?' many-series':'');ribbon.setAttribute('aria-label','已应用系列，较多时可滚动查看和编辑');
-  ribbon.innerHTML=state.basket.map((s,i)=>'<div class="series-chip"><button class="series-edit" data-edit-uid="'+esc(s.uid)+'">'+(i+1)+'. '+esc(s.label)+' · 编辑</button><button class="series-remove" data-remove-uid="'+esc(s.uid)+'" aria-label="移除第 '+(i+1)+' 组">×</button></div>').join('')||'<p class="meta">还没有已应用系列，请先选择数据生成图表。</p>';
+  ribbon.innerHTML=state.basket.map((s,i)=>'<div class="series-chip"><button class="series-edit" data-edit-uid="'+esc(s.uid)+'">'+(i+1)+'. '+esc(s.label)+' · 编辑</button><button class="series-remove" data-remove-uid="'+esc(s.uid)+'" aria-label="移除第 '+(i+1)+' 组">×</button></div>').join('')||'<p class="meta">暂无已应用系列</p>';
   manager.append(ribbon);settingsCard.append(manager);
   const builder=document.createElement('details');builder.id='studioBuilderShell';builder.className='studio-builder studio-builder-primary';builder.open=!!state.openBuilder||!state.basket.length||!!draft.editUid||!!draft.previewActive||!!state.builderOpen;
   builder.ontoggle=()=>{state.builderOpen=builder.open;resizeCharts();};
-  builder.innerHTML='<summary class="studio-settings-heading"><strong>图表数据与对比参数</strong><small>统一编辑 · 预览不会改动已应用图表</small></summary><div id="studioBuilder"></div>';settingsCard.append(builder);state.openBuilder=false;
+  builder.innerHTML='<summary class="studio-settings-heading"><strong>图表数据与对比参数</strong></summary><div id="studioBuilder"></div>';settingsCard.append(builder);state.openBuilder=false;
   ($('.studio-layout')||$('#main .tab-heading')).prepend(settingsCard);
   $('#undoChartChange')?.addEventListener('click',()=>{state.basket=state.chartUndo;state.chartUndo=null;state.chartPreview=null;loadChartDraftFromSeries(state.basket[0]);persistBasket();go('compare');toast('已撤销上次图表改动');});
   ribbon.querySelectorAll('[data-edit-uid]').forEach(b=>b.onclick=()=>{
@@ -187,7 +187,7 @@ async function mountBuilder(token){
   if(!t||source.missing||source.error){
     state.chartPreview=null;drawComparison();refreshStudioRecommendations(token,[],null,null);
     $('#chartStage').textContent='已应用图表已保留 · 当前来源待核对';$('#saveView').disabled=false;
-    root.innerHTML=chartSourceMarkup(source,t?.id)+'<p class="meta" role="status">'+(source.error?'目录读取失败，可查看原表或重试同步。':source.missing?'不会用其他 Sheet 替代当前图表数据。':'此工作表尚无已导入数据区域。同步后重新识别；说明页或空表可能没有可画图的数据。')+'</p><div class="studio-actions"><button id="syncChartSource">同步并重新识别</button><button id="sourceOriginal">查看原始表格</button></div>';
+    root.innerHTML=chartSourceMarkup(source,t?.id)+'<p class="meta" role="status">'+(source.error?'目录读取失败，可查看原表或重试同步。':source.missing?'不会用其他 Sheet 替代当前图表数据。':'当前工作表暂无已导入区域。')+'</p><div class="studio-actions"><button id="syncChartSource">同步并重新识别</button><button id="sourceOriginal">查看原始表格</button></div>';
     root.removeAttribute('aria-busy');bindChartSources(source,token);
     $('#sourceOriginal').onclick=()=>{Object.assign(original,{path:source.path,sheet:source.sheet,regionId:'',start:1,column:1});go('raw');};
     $('#syncChartSource').onclick=async()=>{
@@ -265,7 +265,7 @@ async function mountBuilder(token){
     '<label>系列名称（单系列时）<input id="studioLabel" value="'+esc(draft.label||'')+'" placeholder="留空自动命名"></label>'+
     (draft.operation==='总体比例'?studioSelect('studioNumerator','分子（合计）',options(['',...numeric],draft.numerator||''))+studioSelect('studioDenominator','分母（合计）',options(['',...numeric],draft.denominator||'')):'')+'</div>'+
     '<details class="row-recognition" '+(draft.rowRecognitionOpen?'open':'')+'><summary>修正行指标识别</summary><div class="studio-fields">'+studioSelect('studioRowMode','同名行如何处理','<option value="labels" '+(catalog.rowField!=='__row_index__'?'selected':'')+'>按标识字段组合（可多级）</option><option value="index" '+(catalog.rowField==='__row_index__'?'selected':'')+'>每个原始数据行独立展示</option>')+'</div>'+studioPicker('labelChoices','行标识字段',false)+'</details>'+
-    '<div class="mapping-hint"><span class="meta">'+esc(draft.mappingReason||'已保留当前数据选择。')+'</span><button id="studioAuto" class="link">重新自动识别</button></div>'+
+    '<div class="mapping-hint"><span class="meta">'+esc(draft.mappingReason||'')+'</span><button id="studioAuto" class="link">重新自动识别</button></div>'+
     '<div id="studioFilters">'+draft.filters.map((f,i)=>'<div class="filter-row">'+studioSelect('filterField'+i,'筛选字段',options(fields,f.field))+studioSelect('filterValue'+i,'保留值',options(['',...[...new Set(data.rows.map(r=>String(r[f.field]??'')))]],f.value))+'<button data-drop-filter="'+i+'" aria-label="移除筛选条件">移除</button></div>').join('')+'</div><button id="addFilter">添加筛选条件 ＋</button> <label class="inline"><input id="excludeTotals" type="checkbox" '+(draft.excludeTotals!==false?'checked':'')+'> 排除合计 / 小计行</label><p class="meta">同一横轴标签的多条记录按统计方式聚合；平均比例不等于总体比例。最新值取末行有效值，请核对原表顺序。</p></details>'+
     '<p id="builderError" class="source-warning" role="status" tabindex="-1"></p><div class="studio-actions">'+
     '<button class="primary" id="'+({update:'studioUpdate',append:'studioAppend',replace:'studioShow'})[draft.commitMode]+'">'+({update:'更新所选组',append:'添加到对比',replace:state.basket.length?'替换当前图表':'生成主图'})[draft.commitMode]+'</button>'+
@@ -276,7 +276,7 @@ async function mountBuilder(token){
   bindChartSources(source,token);
   $('#studioAuto').onclick=()=>{useMapping(inferred);refresh();};
   $('#studioLayout').onchange=e=>{
-    draft.readingMode=e.target.value;draft.mappingReason='已手动调整可选指标来源；切换为自动可同时选择行、列指标。';refresh();
+    draft.readingMode=e.target.value;draft.mappingReason='已手动选择指标来源';refresh();
   };
   $('#studioDimension')?.addEventListener('change',e=>{draft.dimension=e.target.value;refresh();});
   $('#studioAxisMode').onchange=e=>{draft.axisMode=e.target.value;refresh();};
@@ -414,7 +414,7 @@ async function rawPage(token){
   if(!files.length){$('#originalBody').innerHTML='<p>暂无已导入文件。</p>';return;}
   if(original.path){original.id=files.find(f=>f.path.toLowerCase()===original.path.toLowerCase())?.id||'';original.path='';}
   if(!files.some(f=>f.id===original.id)){original.id=files[0].id;original.sheet='';}
-  $('#originalBody').innerHTML=`<div class="raw-toolbar"><label>Excel 文件<select id="originalFile">${files.map(f=>`<option value="${f.id}" ${f.id===original.id?'selected':''}>${esc(f.name)}</option>`).join('')}</select></label><div id="regionTools" class="raw-region-bar"></div><button id="originalChart">使用此 Sheet 的数据画图 →</button></div><p id="originalSourceWarning" class="source-warning" role="status" hidden></p><div class="sheet-tabs" id="sheetTabs" aria-label="工作表"></div><div id="originalGrid">正在读取工作表…</div><div class="raw-footer"><span id="originalStatus" class="meta"></span><div class="raw-footer-controls"><div class="raw-pager"><button id="rawLeft">前 30 列</button> <button id="rawRight">后 30 列</button> <button id="rawUp">上 80 行</button> <button id="rawDown">下 80 行</button></div><div class="raw-jump-group"><label>行 <input id="jumpRow" type="number" required step="1" min="1" value="1"></label><label>列 <input id="jumpColumn" type="number" required step="1" min="1" value="1"></label><button id="rawJump">跳转</button></div></div></div><p class="meta">展示单元格内容及合并布局，不渲染 Excel 内嵌图表、图片和完整样式。公式显示文件上次保存的计算结果。</p>`;
+  $('#originalBody').innerHTML=`<div class="raw-toolbar"><label>Excel 文件<select id="originalFile">${files.map(f=>`<option value="${f.id}" ${f.id===original.id?'selected':''}>${esc(f.name)}</option>`).join('')}</select></label><div id="regionTools" class="raw-region-bar"></div><button id="originalChart">使用此 Sheet 的数据画图 →</button></div><p id="originalSourceWarning" class="source-warning" role="status" hidden></p><div class="sheet-tabs" id="sheetTabs" aria-label="工作表"></div><div id="originalGrid">正在读取工作表…</div><div class="raw-footer"><span id="originalStatus" class="meta"></span><div class="raw-footer-controls"><div class="raw-pager"><button id="rawLeft">前 30 列</button> <button id="rawRight">后 30 列</button> <button id="rawUp">上 80 行</button> <button id="rawDown">下 80 行</button></div><div class="raw-jump-group"><label>行 <input id="jumpRow" type="number" required step="1" min="1" value="1"></label><label>列 <input id="jumpColumn" type="number" required step="1" min="1" value="1"></label><button id="rawJump">跳转</button></div></div></div><p class="meta">公式值取自上次保存的结果</p>`;
   let loadVersion=0;
   const load=async()=>{const version=++loadVersion;$('#originalGrid').textContent='正在读取工作表…';try{
     const selected=tableById(original.regionId),filePath=files.find(f=>f.id===original.id)?.path;
