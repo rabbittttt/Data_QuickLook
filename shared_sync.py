@@ -47,15 +47,15 @@ def is_retired_campaign_workbook(path, roots):
     return _campaign_db_published(shared_root)
 
 
-def select_orders(roots, cache):
+def select_orders(roots):
     """Map virtual shared filenames to versioned snapshots or their original Excel files."""
     orders, errors = {}, []
     for root in roots:
         directory = root / '订单汇总'
         if not directory.resolve().is_relative_to(root):
             raise SourceError('订单汇总目录超出共享根')
-        selected = resolve_files(directory, cache_dir=cache)
-        if mode() == 'sqlite':
+        selected = resolve_files(directory)
+        if mode() == 'database':
             missing = missing_names(selected)
             if missing:
                 errors.append('缺数据：' + '、'.join(missing))
@@ -64,14 +64,14 @@ def select_orders(roots, cache):
                 continue
             logical = directory / path.name
             if not isinstance(path, OrderReport) and not (
-                    path.resolve().is_relative_to(root) or path.resolve().is_relative_to(cache)):
+                    path.resolve().is_relative_to(root)):
                 raise SourceError(f'{path.name} 超出来源目录')
             orders[logical] = path
     return orders, errors
 
 
 class SharedFileMonitor:
-    def __init__(self, roots, versions, clock=time.monotonic, *, order_cache=None):
+    def __init__(self, roots, versions, clock=time.monotonic, *, include_orders=False):
         self.roots = roots
         self.versions = versions
         self.clock = clock
@@ -79,7 +79,7 @@ class SharedFileMonitor:
         self.pending = {}
         self.stable_files = {}
         self.errors = []
-        self.order_cache = order_cache
+        self.include_orders = include_orders
         self.order_paths = {}
         self.candidates = {}
 
@@ -88,12 +88,12 @@ class SharedFileMonitor:
         full_scan = now >= self.next_scan
         roots = self.roots()
         # During the 60 s observation window the DB can be overwritten in
-        # place. Re-resolve its filenames, not just the immutable cache files.
-        if self.order_cache and (full_scan or any(
+        # place. Recheck published revisions before importing.
+        if self.include_orders and (full_scan or any(
                 path in self.candidates and now - observed >= STABLE_INTERVAL
                 for path, (_, observed) in self.pending.items())):
             try:
-                self.candidates, errors = select_orders(roots, self.order_cache)
+                self.candidates, errors = select_orders(roots)
             except SourceError as exc:
                 self.errors = [str(exc)]
                 self.pending.clear()
@@ -109,7 +109,7 @@ class SharedFileMonitor:
             self.next_scan = now + SCAN_INTERVAL
             scan_roots = [root for root in roots if root.exists() or not self.candidates]
             paths, errors = scan_source_files(scan_roots)
-            if self.order_cache:
+            if self.include_orders:
                 self.errors.extend(errors)
                 paths = [p for p in paths
                          if not is_shared_order(p, roots) and not is_retired_campaign_workbook(p, roots)] + list(self.candidates)

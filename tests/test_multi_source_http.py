@@ -43,6 +43,13 @@ def wait_until(predicate, timeout=5):
         time.sleep(0.01)
 
 
+def setUpModule():
+    # These fixtures create workbooks only. Keep the application default independent.
+    from unittest import enterModuleContext
+    from unittest.mock import patch
+    enterModuleContext(patch.dict("os.environ", ORDER_SOURCE_MODE="excel"))
+
+
 class QuietHandler(server.Handler):
     def log_message(self, *_args):
         pass

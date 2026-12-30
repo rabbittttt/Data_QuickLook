@@ -105,7 +105,7 @@ def scan_shared_now():
         return {}
     candidates, errors = {}, []
     try:
-        candidates, errors = select_orders(roots, DATA_DIR / '.order-source')
+        candidates, errors = select_orders(roots)
     except SourceError as exc:
         with LOCK:
             STATUS['shared_errors'] = [str(exc)]
@@ -173,7 +173,7 @@ def shared_sources():
     if root is None and mode() != 'excel':
         # A DB-only installation need not create empty shared Excel folders.
         base = planhub_data_root(ROOT) / 'shared'
-        if mode() == 'sqlite' or database_path(base / '订单汇总').exists():
+        if mode() == 'database' or database_path(base / '订单汇总').exists():
             root = base
     return [root] if root is not None else []
 
@@ -203,7 +203,7 @@ def _wait_shared(stop, delay):
 
 def watch_shared(stop):
     global SHARED_FILES, ORDER_PATHS
-    monitor = SharedFileMonitor(shared_sources, STORE.file_versions, order_cache=DATA_DIR / '.order-source')
+    monitor = SharedFileMonitor(shared_sources, STORE.file_versions, include_orders=True)
     while not stop.is_set():
         try:
             if SHARED_WAKE.is_set():
