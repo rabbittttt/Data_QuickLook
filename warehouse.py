@@ -17,7 +17,7 @@ import pandas as pd
 from excel_parser import (ParsedTable, discover_tables, infer_series_type, scan_excel_files,
                           recognition_rules_snapshot, PARSER_VERSION)
 from order_projection import PROJECTION_VERSION, ReportTable, project
-from order_source import OrderReport
+from order_source import ForecastSummaryReport, OrderReport, is_database_report
 from workspace_relocation import relocate_shared_sources
 
 
@@ -33,7 +33,9 @@ class DatasetNotFound(LookupError):
     """The requested imported dataset is no longer available."""
 
 
-def file_signature(path: Path, read_from: Path | OrderReport | None = None) -> str:
+def file_signature(path: Path, read_from: Path | OrderReport | ForecastSummaryReport | None = None) -> str:
+    if isinstance(read_from, ForecastSummaryReport):
+        return f"fs2:{PROJECTION_VERSION}:{PARSER_VERSION}:{read_from.revision}"
     if isinstance(read_from, OrderReport):
         return f"op2:{PROJECTION_VERSION}:{PARSER_VERSION}:{read_from.revision}"
     stat = (read_from or path).stat()
@@ -217,7 +219,7 @@ class Warehouse:
                 if not force and previous and previous[0] == signature:
                     continue
                 notices = []
-                report = isinstance(physical, OrderReport)
+                report = is_database_report(physical)
                 if report:
                     tables = project(file_path, physical)
                 else:

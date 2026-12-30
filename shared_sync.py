@@ -6,7 +6,10 @@ from pathlib import Path
 import sqlite3
 import time
 
-from order_source import OrderReport, SourceError, is_order_file, missing_names, mode, resolve_files
+from order_source import (
+    ForecastSummaryReport, OrderReport, SourceError,
+    is_database_report, is_order_file, is_sales_summary_file, missing_names, mode, resolve_files,
+)
 from warehouse import file_signature, scan_source_files
 
 
@@ -17,6 +20,14 @@ RETIRED_CAMPAIGN_WORKBOOK = '小订及首销数据整理.xlsx'
 
 def is_shared_order(path, roots):
     return path.parent.name == '订单汇总' and path.parent.parent in roots and is_order_file(path.name)
+
+
+def is_shared_summary(path, roots):
+    return path.parent.name == '订单汇总' and path.parent.parent in roots and is_sales_summary_file(path.name)
+
+
+def is_managed_order_file(path, roots):
+    return is_shared_order(path, roots) or is_shared_summary(path, roots)
 
 
 def _campaign_db_published(shared_root: Path) -> bool:
@@ -60,10 +71,10 @@ def select_orders(roots):
             if missing:
                 errors.append('缺数据：' + '、'.join(missing))
         for path in selected:
-            if not is_order_file(path.name):
+            if not is_order_file(path.name) and not is_sales_summary_file(path.name):
                 continue
             logical = directory / path.name
-            if not isinstance(path, OrderReport) and not (
+            if not is_database_report(path) and not (
                     path.resolve().is_relative_to(root)):
                 raise SourceError(f'{path.name} 超出来源目录')
             orders[logical] = path
@@ -104,7 +115,7 @@ class SharedFileMonitor:
                 self.order_paths = {p: f for p, f in self.order_paths.items() if p in self.candidates}
             else:
                 self.pending = {p: v for p, v in self.pending.items()
-                                if not is_shared_order(p, roots) or p in self.candidates}
+                                if not is_managed_order_file(p, roots) or p in self.candidates}
         if full_scan:
             self.next_scan = now + SCAN_INTERVAL
             scan_roots = [root for root in roots if root.exists() or not self.candidates]
@@ -112,7 +123,7 @@ class SharedFileMonitor:
             if self.include_orders:
                 self.errors.extend(errors)
                 paths = [p for p in paths
-                         if not is_shared_order(p, roots) and not is_retired_campaign_workbook(p, roots)] + list(self.candidates)
+                         if not is_managed_order_file(p, roots) and not is_retired_campaign_workbook(p, roots)] + list(self.candidates)
             else:
                 self.errors = errors
                 paths = [p for p in paths if not is_retired_campaign_workbook(p, roots)]

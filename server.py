@@ -28,8 +28,8 @@ from openpyxl.xml.constants import SHEET_MAIN_NS
 from warehouse import DatasetNotFound, Warehouse, file_signature, scan_source_files
 from source_paths import source_directories, shared_data_root
 from runtime_paths import data_dir, planhub_data_root
-from order_source import OrderReport, SourceError, database_path, mode
-from shared_sync import SharedFileMonitor, is_retired_campaign_workbook, is_shared_order, select_orders
+from order_source import OrderReport, SourceError, database_path, is_database_report, mode
+from shared_sync import SharedFileMonitor, is_managed_order_file, is_retired_campaign_workbook, is_shared_order, select_orders
 
 
 def public_prefix(value):
@@ -114,7 +114,7 @@ def scan_shared_now():
     paths, scan_errors = scan_source_files(scan_roots)
     errors.extend(scan_errors)
     paths = [p for p in paths
-             if not is_shared_order(p, roots) and not is_retired_campaign_workbook(p, roots)] + list(candidates)
+             if not is_managed_order_file(p, roots) and not is_retired_campaign_workbook(p, roots)] + list(candidates)
     versions = STORE.file_versions()
     ready = {}
     stable = {}
@@ -181,7 +181,7 @@ def shared_sources():
 def workbook_path(path):
     """Resolve only the stable selection. Never fall through to a stale Excel during startup."""
     path = Path(path)
-    if path.parent.name == '订单汇总' and is_shared_order(path, shared_sources()) and mode() != 'excel':
+    if path.parent.name == '订单汇总' and is_managed_order_file(path, shared_sources()) and mode() != 'excel':
         selected = ORDER_PATHS.get(path)
         if selected is None:
             raise FileNotFoundError(f'{path.name} 尚无稳定版本')
@@ -360,10 +360,10 @@ def search_catalog(text):
             return False
         try:
             physical = workbook_path(path)
-            if isinstance(physical, OrderReport):
+            if is_database_report(physical):
                 if versions is None:
                     versions = STORE.file_versions()
-                active = bool(is_report) and versions.get(str(path), '').startswith('op2:')
+                active = bool(is_report) and versions.get(str(path), '').startswith(('op2:', 'fs2:'))
             else:
                 active = not is_report and S_ISREG(physical.stat().st_mode)
         except OSError:
@@ -407,12 +407,12 @@ def workbook_stats(indexed_paths, sources, *, include_unindexed=True):
             continue
         try:
             physical = workbook_path(path)
-            if isinstance(physical, OrderReport):
+            if is_database_report(physical):
                 # Until a complete revision commits, expose only the last successful one.
                 if versions is None:
                     versions = STORE.file_versions()
                 version = versions.get(str(path), '')
-                if version.startswith('op2:'):
+                if version.startswith(('op2:', 'fs2:')):
                     files[path] = version
                 continue
             info = physical.stat()
@@ -447,7 +447,7 @@ def workbook_list(*, sources=None, stats=None):
 
 def workbook_info(path):
     physical = workbook_path(path)
-    if isinstance(physical, OrderReport):
+    if is_database_report(physical):
         return STORE.report_sheet(path, names_only=True)
     book = load_workbook(physical, read_only=True, data_only=True)
     try:
@@ -471,7 +471,7 @@ def save_recognition(table, range_ref, name):
 
     source = Path(table['file_path'])
     physical = workbook_path(source)
-    if isinstance(physical, OrderReport):
+    if is_database_report(physical):
         raise ValueError('订单业务表没有可修正的 Excel 区域')
     signature = file_signature(source, physical)
     snapshot = recognition_rules_snapshot()
@@ -559,7 +559,7 @@ def original_sheet(path, sheet_name=None, start=1, column=1, *, page_columns=30)
     """Read source cells independently of inferred tables. Never save the workbook."""
     path = Path(path)
     physical = workbook_path(path)
-    if isinstance(physical, OrderReport):
+    if is_database_report(physical):
         return STORE.report_sheet(path, sheet_name, start, column, page_columns=page_columns)
     book = load_workbook(physical, read_only=True, data_only=True, keep_links=False)
     try:

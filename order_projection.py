@@ -1,7 +1,10 @@
 """Project one published order report into the existing SQL-backed table catalog."""
+from contextlib import closing
 from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 
 import pandas as pd
@@ -9,6 +12,7 @@ from openpyxl.utils import get_column_letter
 
 from excel_parser import ParsedTable
 from order_reports import iter_series, open_source
+from order_source import ForecastSummaryReport, open_summary_source, read_summary_edition
 
 # A parser deployment can change the projection even when the report did not change.
 PROJECTION_VERSION = sha256(b'\0'.join(
@@ -115,8 +119,101 @@ def _frames(series):
             yield table, summary, pd.DataFrame.from_records(data)
 
 
+def _quote_sql(name):
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def _unpack_summary_row(values, tags):
+    if not tags:
+        return list(values)
+    out = list(values)
+    mapping = json.loads(tags) if isinstance(tags, str) else tags
+    for index, tag in mapping.items():
+        i = int(index)
+        value = out[i]
+        if value is None:
+            continue
+        if tag in ('datetime', 'date'):
+            out[i] = value[:-9] if isinstance(value, str) and value.endswith('T00:00:00') else (
+                value.replace('T', ' ') if isinstance(value, str) else str(value)
+            )
+        elif tag == 'bool':
+            out[i] = 'TRUE' if value else 'FALSE'
+        elif tag == 'time':
+            out[i] = str(value)
+        elif tag == 'timedelta':
+            out[i] = str(timedelta(seconds=value))
+        else:
+            raise ValueError(f'销量汇总数据库字段类型无效：{tag}')
+    return [None if isinstance(v, float) and not math.isfinite(v) else v for v in out]
+
+
+def _summary_headers(values):
+    used = set()
+    result = []
+    for idx, value in enumerate(values, 1):
+        base = str(value).strip() if value is not None and str(value).strip() else f'字段{idx}'
+        name = base
+        suffix = 2
+        while name.casefold() in used:
+            name = f'{base}_{suffix}'
+            suffix += 1
+        used.add(name.casefold())
+        result.append(name)
+    return result
+
+
+def project_forecast_summary(path, source):
+    """Project one verified v2 sales-summary.sqlite3 edition into the warehouse."""
+    tables = []
+    with closing(open_summary_source(source.database)) as conn:
+        _, contents_sha256 = read_summary_edition(conn)
+        if contents_sha256 != source.revision:
+            raise ValueError('销量数据汇总已变更，等待下次刷新')
+        existing = {row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        ).fetchall()}
+        entries = conn.execute(
+            'SELECT name, headers, types, rows FROM _forecast_sheets ORDER BY rowid'
+        ).fetchall()
+        digest = sha256()
+
+        def include(record):
+            digest.update(json.dumps(record, ensure_ascii=False, allow_nan=False).encode('utf-8'))
+            digest.update(b'\n')
+
+        staged = []
+        for entry in entries:
+            name, headers_json, header_types, _ = entry
+            if name not in existing:
+                raise ValueError(f'销量汇总工作表缺失：{name}')
+            include(entry)
+            raw_headers = json.loads(headers_json)
+            headers = _summary_headers(_unpack_summary_row(raw_headers, header_types))
+            rows = []
+            for row in conn.execute(f'SELECT * FROM {_quote_sql(name)} ORDER BY _excel_row'):
+                include(row)
+                rows.append(_unpack_summary_row(row[2:], row[1]))
+            staged.append((name, headers, rows))
+        if digest.hexdigest() != contents_sha256:
+            raise ValueError('销量汇总数据库内容与校验值不一致')
+
+    for name, headers, rows in staged:
+        if not rows:
+            continue
+        width = len(headers)
+        normalized = [r[:width] + [None] * max(0, width - len(r)) for r in rows]
+        frame = pd.DataFrame(normalized, columns=headers)
+        end = get_column_letter(width)
+        key = json.dumps(['fs2', str(path), name], ensure_ascii=False)
+        tables.append(ReportTable(path, name, name, f'A1:{end}{len(frame) + 1}', frame, 1, key))
+    return tables
+
+
 def project(path, source):
     """Read one revision, release its transaction, then publish the complete projection."""
+    if isinstance(source, ForecastSummaryReport):
+        return project_forecast_summary(path, source)
     tables = []
     names = set()
     with open_source(source.database) as conn:

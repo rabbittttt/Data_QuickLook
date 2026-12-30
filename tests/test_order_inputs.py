@@ -30,7 +30,7 @@ class OrderInputTests(unittest.TestCase):
         self.other = self.orders / ORDER_FILES[1]
         self.archive = self.logical.with_name(self.logical.stem + '_2021-2025.xlsx')
         stack.enter_context(patch.dict(os.environ, {
-            'ORDER_SOURCE_MODE': 'auto', 'ORDER_PREPROCESS_DB': '',
+            'ORDER_SOURCE_MODE': 'auto', 'ORDER_PREPROCESS_DB': '', 'FORECAST_SUMMARY_DB': '',
             'SHARED_DATA_ROOT': '', 'PLANHUB_DATA_ROOT': str(self.root),
         }))
         stack.enter_context(patch.multiple(
@@ -254,3 +254,85 @@ class OrderInputTests(unittest.TestCase):
         self.assertEqual(self.table(self.logical)['table_name'], '已有识别规则')
         self.assertTrue(self.report_table()['archived'])
         self.assertEqual(excel_parser.OVERRIDES.read_bytes(), rules)
+
+    def _write_sales_summary_db(self, path, sales_value, *, corrupt=False):
+        import hashlib, json, sqlite3
+        from contextlib import closing
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            path.unlink()
+        digest = hashlib.sha256()
+
+        def hash_row(row):
+            digest.update(json.dumps(row, ensure_ascii=False, allow_nan=False).encode('utf-8'))
+            digest.update(b'\n')
+
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute('PRAGMA user_version=2')
+            db.execute('CREATE TABLE _forecast_sheets (name TEXT PRIMARY KEY, headers TEXT, types TEXT, rows INTEGER)')
+            title = '小订首销平销by天'
+            headers = ['日期', '代际名', '交车锁单']
+            entry = (title, json.dumps(headers, ensure_ascii=False), None, 2)
+            hash_row(entry)
+            db.execute(f'CREATE TABLE "{title}" (_excel_row INTEGER PRIMARY KEY, _excel_types TEXT, "日期" TEXT, "代际名" TEXT, "交车锁单" REAL)')
+            rec = (2, json.dumps({'0': 'datetime'}), '2026-12-16', '测试车型A', float(sales_value))
+            hash_row(rec)
+            db.execute(f'INSERT INTO "{title}" VALUES (?, ?, ?, ?, ?)', rec)
+            db.execute('INSERT INTO _forecast_sheets VALUES (?, ?, ?, ?)', entry)
+            db.execute('CREATE TABLE _forecast_edition (source_sha256 TEXT, signature TEXT, metadata TEXT, metadata_sha256 TEXT, contents_sha256 TEXT)')
+            sha = '0' * 64 if corrupt else digest.hexdigest()
+            db.execute('INSERT INTO _forecast_edition VALUES (NULL, ?, ?, ?, ?)', ('sig-1', '{}', '', sha))
+        return sha
+
+    def test_auto_mode_reads_sales_summary_sqlite_and_tracks_updates(self):
+        summary_path = self.orders / '鸿蒙智行销量数据汇总.xlsx'
+        summary_db = self.root / 'database' / 'forecast' / 'sales-summary.sqlite3'
+        self.business_report()
+        self.excel(summary_path, 111)  # stale Excel must be ignored when DB exists
+        self._write_sales_summary_db(summary_db, 520)
+        os.environ['ORDER_SOURCE_MODE'] = 'auto'
+        errors = ''.join(self.check(0))
+        self.assertEqual(errors, '')
+        errors = ''.join(self.check(60))
+        self.assertEqual(errors, '')
+        rows = [r for r in server.catalog() if r['file_path'] == str(summary_path)]
+        self.assertEqual(len(rows), 1)
+        self.assertFalse(rows[0]['archived'])
+        self.assertEqual(server.data(rows[0]['id'])['rows'][0]['交车锁单'], 520)
+        page = server.original_sheet(str(summary_path))
+        self.assertEqual(page['sheets'], ['小订首销平销by天'])
+        self.assertEqual(page['rows'][1][2], 520)
+        hits = server.search_catalog('测试车型a')
+        self.assertTrue(any(h['table']['file_path'] == str(summary_path) for h in hits['hits']))
+
+        # Updating contents_sha256 triggers clean re-import
+        self._write_sales_summary_db(summary_db, 680)
+        self.check(300)
+        self.assertFalse(self.check(360))
+        rows = [r for r in server.catalog() if r['file_path'] == str(summary_path)]
+        self.assertEqual(server.data(rows[0]['id'])['rows'][0]['交车锁单'], 680)
+
+    def test_corrupt_sales_summary_db_does_not_fallback_to_excel(self):
+        summary_path = self.orders / '鸿蒙智行销量数据汇总.xlsx'
+        summary_db = self.root / 'database' / 'forecast' / 'sales-summary.sqlite3'
+        self.business_report()
+        self.excel(summary_path, 111)
+        self._write_sales_summary_db(summary_db, 520, corrupt=True)
+        os.environ['ORDER_SOURCE_MODE'] = 'auto'
+        self.check(0)
+        errors = ''.join(self.check(60))
+        self.assertIn('校验值不一致', errors)
+        self.assertFalse(any(r['file_path'] == str(summary_path) for r in server.catalog()))
+
+    def test_excel_mode_ignores_sales_summary_db(self):
+        summary_path = self.orders / '鸿蒙智行销量数据汇总.xlsx'
+        summary_db = self.root / 'database' / 'forecast' / 'sales-summary.sqlite3'
+        self.excel(summary_path, 111)
+        self._write_sales_summary_db(summary_db, 520, corrupt=True)
+        os.environ['ORDER_SOURCE_MODE'] = 'excel'
+        with patch('order_source.open_summary_source', side_effect=AssertionError('unexpected DB access')):
+            self.assertFalse(self.check(0))
+            self.assertFalse(self.check(60))
+        rows = [r for r in server.catalog() if r['file_path'] == str(summary_path)]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(server.data(rows[0]['id'])['rows'][0]['销量'], 111)
